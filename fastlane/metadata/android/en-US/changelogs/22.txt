@@ -1,0 +1,1 @@
+StorageFlick introduces optional storage goals. Start with large files and see how much is queued for review. Reaching the goal never selects or deletes a file.

@@ -1,0 +1,11 @@
+Clean up your camera roll without uploading it. No account, ads or analytics. StorageFlick works offline and does not request internet permission.
+
+Set a storage goal from 500 MB to 5 GB. Review large files first and see how much is queued in the Bin. Reaching the goal never selects or deletes anything. Queued size is an estimate, and files still take up space until deleted.
+
+Start with the largest videos or focus on one folder. Swipe left to queue a file in the Bin, up to keep it or right to hide it for 48 hours. Preview photos, GIFs and videos, with playback up to 3×. Try the gestures on sample cards before granting access.
+
+Choose your gallery or grant read and write access to selected folders. Optional deep scan can find hidden media and requires Android's broad All Files Access permission. The media index and your choices stay on your device.
+
+Swipes never delete files. The Bin is a review list. Check names, folders and sizes before you decide. Permanent deletion requires two confirmations in the app and skips trash. Android may show an additional prompt for gallery items.
+
+Requires Android 11 or newer.

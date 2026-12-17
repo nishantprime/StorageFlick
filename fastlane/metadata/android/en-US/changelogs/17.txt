@@ -1,0 +1,1 @@
+Preview Bin items full screen and return individual files to the deck. Review selected gallery files and their exact total size before requesting permanent deletion through Android. Approval skips trash. Files found only by folder or deep scanning remain review-only.

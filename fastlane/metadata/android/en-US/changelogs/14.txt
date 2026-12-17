@@ -1,0 +1,1 @@
+Unified gallery, selected folders and optional deep scanning in one app. Added an interactive tutorial, permission-free demo, storage dashboard and local review decisions.

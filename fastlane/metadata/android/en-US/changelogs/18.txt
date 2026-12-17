@@ -1,0 +1,1 @@
+Review and permanently delete eligible deep scan and selected folder files with two in-app confirmations. See per-file results. Folder write access is optional. Gallery items still use Android confirmation in a separate batch.

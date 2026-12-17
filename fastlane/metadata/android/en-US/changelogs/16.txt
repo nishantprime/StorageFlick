@@ -1,0 +1,1 @@
+Right swipes now hide each file for 48 hours across restarts. Check the next return time or bring items back early in Storage & settings.

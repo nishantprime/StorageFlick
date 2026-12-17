@@ -1,0 +1,1 @@
+All deletions now require two confirmations in Swipe. Find gallery access, folder grants and deep scan together under Menu → Storage access. Folder selection gives clearer feedback. Removed the legacy importer and developer controls from the menu.

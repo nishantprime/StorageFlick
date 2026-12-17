@@ -1,0 +1,1 @@
+Add folder now asks for read and write access together. Reconnect older folders to include them in your deck again. Both deletion confirmations are still required.

@@ -1,0 +1,72 @@
+package local.swipe.cleaner
+
+import kotlinx.coroutines.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class DirectReviewTest {
+    private val one = Media(-1,"one.jpg",12,"Camera","DCIM/","image/jpeg",false,
+        0,0,0,0,1,"external",0,15,"file:///DCIM/one.jpg","x:one")
+    private val two = one.copy(row=-2,name="two.jpg",externalKey="x:two",sourceUri="file:///DCIM/two.jpg")
+    private val stamp=FileStamp(1,23,100)
+    private val plan=DirectPlan(listOf(one,two),mapOf(one.id to stamp,two.id to stamp.copy(inode=24)))
+
+    @Test fun blocksAmbiguousAndProtectedFiles() {
+        assertNull(directBlock(plan.items))
+        assertNotNull(directBlock(listOf(one,one)))
+        assertNotNull(directBlock(listOf(one,two.copy(row=2,sourceUri=null,externalKey=null))))
+        for (path in listOf("../","Android/data/","Android/obb/","ANDROID/private/","/","a//","DCIM/../")) {
+            assertNotNull(path,directBlock(listOf(one.copy(path=path))))
+        }
+        assertNull(directBlock(listOf(one.copy(path="Android/media/.hidden/"))))
+    }
+
+    @Test fun replacedOrInaccessibleNeverCallsRemoval() = runBlocking {
+        val results=mutableListOf<FileResult>()
+        runDirect(plan,{ if(it==one) stamp.copy(inode=92) else null },
+            { error("unexpected removal") },{results.add(it)})
+        assertEquals(listOf(Outcome.SKIPPED,Outcome.SKIPPED),results.map { it.outcome })
+    }
+
+    @Test fun reportsPartialFailureWithoutRetry() = runBlocking {
+        val results=mutableListOf<FileResult>()
+        val calls=mutableListOf<Media>()
+        runDirect(plan,{plan.stamps[it.id]},{
+            calls.add(it)
+            if(it==one) throw SecurityException()
+            true
+        },{results.add(it)})
+        assertEquals(plan.items,calls)
+        assertEquals(listOf(Outcome.FAILED,Outcome.REMOVED),results.map { it.outcome })
+    }
+
+    @Test fun cancellationAfterValidationStopsBeforeRemoval() = runBlocking {
+        val calls=mutableListOf<Media>()
+        val work=launch {
+            runDirect(plan,{ cancel(); plan.stamps[it.id] },{calls.add(it); true},{})
+        }
+        work.join()
+        assertTrue(work.isCancelled)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun revokedAccessAfterFirstSuccessLeavesRemainingFileAlone() = runBlocking {
+        val calls=mutableListOf<Media>()
+        val records=mutableListOf<FileResult>()
+        runDirect(plan,{
+            if(it==two) throw SecurityException("Grant revoked")
+            plan.stamps[it.id]
+        },{ calls.add(it); true },{records.add(it)})
+        assertEquals(listOf(one),calls)
+        assertEquals(listOf(FileResult(one,Outcome.REMOVED),FileResult(two,Outcome.FAILED)),records)
+    }
+
+    @Test fun interruptionStopsBeforeNextFile() = runBlocking {
+        val calls=mutableListOf<Media>()
+        val work=launch {
+            runDirect(plan,{plan.stamps[it.id]},{calls.add(it); true},{cancel()})
+        }
+        work.join()
+        assertEquals(listOf(one),calls)
+    }
+}

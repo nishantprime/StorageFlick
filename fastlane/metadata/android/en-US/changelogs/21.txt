@@ -1,0 +1,1 @@
+Compact deck controls, clearer swipe directions and gentle feedback at the swipe threshold. See active filters before applying. Return from a preview without losing your place in the Bin. Updated onboarding, menu and storage controls.
