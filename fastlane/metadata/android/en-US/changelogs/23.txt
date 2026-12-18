@@ -1,0 +1,1 @@
+New adaptive launcher icon for StorageFlick. The offline storage goal and two-step deletion workflow are unchanged.
