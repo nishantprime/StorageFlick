@@ -7,11 +7,11 @@
 <p align="center">Go through your photos and videos one at a time and decide what to keep.</p>
 
 <p align="center">
-  <a href="https://github.com/nishantprime/StorageFlick/releases/download/v0.11.1/StorageFlick-0.11.1.apk"><img src="docs/download.svg" width="236" alt="Download Android APK"></a>
+  <a href="https://github.com/nishantprime/StorageFlick/releases/download/v0.12.1/StorageFlick-0.12.1.apk"><img src="docs/download.svg" width="236" alt="Download Android APK"></a>
   <br>
-  <sub>Android 11 or newer · v0.11.1 · 19.8 MB</sub>
+  <sub>Android 11 or newer · v0.12.1 · 19.9 MB</sub>
   <br>
-  <a href="https://github.com/nishantprime/StorageFlick/releases/tag/v0.11.1">Release notes</a> · <a href="https://github.com/nishantprime/StorageFlick/releases/download/v0.11.1/StorageFlick-0.11.1.apk.sha256">SHA-256 checksum</a>
+  <a href="https://github.com/nishantprime/StorageFlick/releases/tag/v0.12.1">Release notes</a> · <a href="https://github.com/nishantprime/StorageFlick/releases/download/v0.12.1/StorageFlick-0.12.1.apk.sha256">SHA-256 checksum</a>
 </p>
 
 <p align="center">
@@ -19,6 +19,8 @@
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="30%" alt="Getting started with the three swipe gestures">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="30%" alt="Storage access options for the gallery, selected folders and deep scan">
 </p>
+
+Choose a color in **Menu → App color**. Cobalt is the default. The launcher icon stays blue.
 
 ## How it works
 

@@ -22,7 +22,7 @@ import kotlinx.coroutines.CancellationException
 @Composable
 private fun Option(label: String, selected: Boolean, modifier: Modifier, choose: ()->Unit) {
     FilterChip(selected=selected,onClick=choose,modifier=modifier.heightIn(min=46.dp),
-        colors=FilterChipDefaults.filterChipColors(selectedContainerColor=mint,selectedLabelColor=ink),
+        colors=FilterChipDefaults.filterChipColors(selectedContainerColor=highlight,selectedLabelColor=ink),
         shape=RoundedCornerShape(14.dp),label={Text(label,fontWeight=if(selected) Bold else null)},
         trailingIcon=if(selected) {{ Glyph(Mark.CHECK,ink,15.dp) }} else null)
 }
@@ -89,12 +89,12 @@ fun FilterScreen(initial: Filters, close: ()->Unit) {
                 }
                 Text("Includes MP4 clips in WhatsApp Animated Gifs folders. Hidden folders need a folder or device scan.",
                     fontSize=13.sp,color=quiet)
-                summary?.let { Text(it,fontSize=13.sp,color=mint) }
+                summary?.let { Text(it,fontSize=13.sp,color=highlight) }
             }
             Heading("Folders")
             Row(Modifier.fillMaxWidth().background(surface,RoundedCornerShape(16.dp))
                 .clickable { picking=true }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
-                Glyph(Mark.FOLDER,mint)
+                Glyph(Mark.FOLDER,highlight)
                 Column(Modifier.weight(1f).padding(horizontal=12.dp)) {
                     Text(when(draft.paths.size) {
                         0 -> "All folders"
@@ -105,7 +105,7 @@ fun FilterScreen(initial: Filters, close: ()->Unit) {
                         else draft.paths.joinToString(" · ",limit=3) { it.ifBlank { "Storage" } },
                         fontSize=12.sp,color=quiet,maxLines=2,overflow=TextOverflow.Ellipsis)
                 }
-                Glyph(Mark.NEXT,mint)
+                Glyph(Mark.NEXT,highlight)
             }
             Heading("Minimum file size")
             OutlinedTextField(value=minimum,onValueChange={ input ->
@@ -201,7 +201,7 @@ private fun FolderPicker(initial: Set<String>, cancel: ()->Unit, done: (Set<Stri
                                     maxLines=2,overflow=TextOverflow.Ellipsis)
                             }
                             Column(horizontalAlignment=Alignment.End) {
-                                Text(if(folder.count==0) "Unavailable" else folder.bytes.mb(),color=mint,fontWeight=Bold)
+                                Text(if(folder.count==0) "Unavailable" else folder.bytes.mb(),color=highlight,fontWeight=Bold)
                                 if(folder.count>0) Text("${folder.count} files",fontSize=12.sp,color=quiet)
                             }
                         }

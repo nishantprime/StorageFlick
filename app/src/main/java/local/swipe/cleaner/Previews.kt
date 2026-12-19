@@ -326,10 +326,10 @@ fun Video(item: Media, modifier: Modifier, close: ()->Unit) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text(durationText(position.toLong())+" / "+durationText(total),color=Color.White)
                 Spacer(Modifier.weight(1f))
-                if(rateError) Text("Unsupported",color=mint,fontSize=12.sp)
+                if(rateError) Text("Unsupported",color=highlight,fontSize=12.sp)
                 TextButton(onClick={applyRate(nextRate(rate))},modifier=Modifier.heightIn(min=48.dp)
                     .semantics { contentDescription="Playback speed ${rateLabel(rate)}" }) {
-                    Text(rateLabel(rate),fontSize=19.sp,color=mint,fontWeight=FontWeight.Bold)
+                    Text(rateLabel(rate),fontSize=19.sp,color=highlight,fontWeight=FontWeight.Bold)
                 }
             }
             Slider(value=position.coerceIn(0f,total.toFloat()),onValueChange={seeking=true;position=it},

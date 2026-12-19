@@ -30,12 +30,13 @@ suspend fun scanDirectory(path:String,emit:suspend (Found)->Unit) {
     val dir=if(path.isEmpty()) base else File(base,path)
     if(dir!=base && !visibleChild(base,dir)) throw IOException("Directory unavailable")
     val children=dir.listFiles() ?: throw IOException("Cannot read directory")
+    val writable=dir.canWrite()
     for(file in children) {
         currentCoroutineContext().ensureActive()
         val relative=file.path.removePrefix(base.path+"/")
         if(!visibleChild(base,file)) continue
         val folder=file.isDirectory
-        if(!folder && (!file.isFile || mediaType(file.name)==null || !file.canRead())) continue
+        if(!folder && (!writable || !file.isFile || mediaType(file.name)==null || !file.canRead())) continue
         emit(Found(relative,Uri.fromFile(file).toString(),folder,file.length(),file.lastModified()))
     }
 }
@@ -44,7 +45,7 @@ fun verifyLocal(item: Media,uri:Uri): Boolean {
     if(!deepGranted()) return false
     return try {
         val file=File(uri.path ?: return false)
-        visibleChild(sharedRoot(),file) && file.isFile && file.canRead() &&
+        visibleChild(sharedRoot(),file) && file.isFile && file.canRead() && file.parentFile?.canWrite()==true &&
             file.length()==item.bytes && file.lastModified()==item.modified
     } catch(_:Exception) { false }
 }

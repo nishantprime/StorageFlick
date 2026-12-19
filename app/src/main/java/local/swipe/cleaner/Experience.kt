@@ -31,7 +31,7 @@ fun SampleArt(seed:Int,modifier:Modifier) {
         val x=w*(.32f+.065f*seed)
         drawCircle(sun,w*.18f,Offset(x,h*.35f))
         for(layer in 0..4) {
-            val color=lerp(sky,ink,.16f+layer*.19f)
+            val color=lerp(sky,Color(0xFF0D1417),.16f+layer*.19f)
             val y=h*(.37f+layer*.115f)
             val path=Path().apply {
                 moveTo(0f,h)
@@ -48,7 +48,7 @@ fun SampleArt(seed:Int,modifier:Modifier) {
 
 @Composable
 private fun Label(text:String) {
-    Text(text.uppercase(),letterSpacing=1.6.sp,fontSize=11.sp,color=mint,fontWeight=Bold)
+    Text(text.uppercase(),letterSpacing=1.6.sp,fontSize=11.sp,color=highlight,fontWeight=Bold)
 }
 
 @Composable
@@ -62,7 +62,7 @@ private fun Primary(text:String, action:()->Unit) {
 private fun MenuRow(icon:Mark,title:String,detail:String,onClick:()->Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick=onClick).padding(vertical=12.dp,horizontal=4.dp),
         verticalAlignment=Alignment.CenterVertically) {
-        Box(Modifier.background(surface,CircleShape).padding(11.dp)) { Glyph(icon,mint) }
+        Box(Modifier.background(surface,CircleShape).padding(11.dp)) { Glyph(icon,highlight) }
         Column(Modifier.weight(1f).padding(horizontal=12.dp)) {
             Text(title,fontWeight=Bold,fontSize=17.sp)
             Text(detail,fontSize=13.sp,lineHeight=18.sp,color=quiet)
@@ -76,7 +76,7 @@ fun Introduction(go:(String)->Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement=Arrangement.spacedBy(16.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
-            Glyph(Mark.DECK,mint,30.dp)
+            AppMark(34.dp)
             Text("  StorageFlick",fontSize=23.sp,fontWeight=Bold)
         }
         Box(Modifier.fillMaxWidth().height(262.dp),contentAlignment=Alignment.Center) {
@@ -87,7 +87,7 @@ fun Introduction(go:(String)->Unit) {
         Text("Review your gallery,\none card at a time.",fontSize=31.sp,lineHeight=36.sp,fontWeight=Bold)
         for((turn,hue,description) in listOf(
             Triple(0f,Color(0xFFFFA69A),"Left · Add to Bin for review"),
-            Triple(90f,mint,"Up · Keep out of the deck"),
+            Triple(90f,highlight,"Up · Keep out of the deck"),
             Triple(180f,Color(0xFFC8BEFF),"Right · Come back in 48 hours")
         )) Row(verticalAlignment=Alignment.CenterVertically) {
             Box(Modifier.rotate(turn)) { Glyph(Mark.BACK,hue) }
@@ -121,7 +121,7 @@ fun Practice(tutorial:Boolean,go:(String)->Unit) {
             Choice.LATER -> "In your library, Later hides this file for 48 hours."
             null -> "Swipe left to queue, up to keep or right to hide for 48 hours."
         },color=quiet,fontSize=14.sp,lineHeight=20.sp,modifier=Modifier.heightIn(min=48.dp))
-        Text("${deck.bin.size} in Bin    ·    ${deck.kept} kept    ·    ${deck.later} later",color=mint,
+        Text("${deck.bin.size} in Bin    ·    ${deck.kept} kept    ·    ${deck.later} later",color=highlight,
             modifier=Modifier.padding(bottom=12.dp))
         if(deck.remaining.isNotEmpty()) {
             val id=deck.remaining.first().id
@@ -139,7 +139,7 @@ fun Practice(tutorial:Boolean,go:(String)->Unit) {
 }
 
 @Composable
-fun Dashboard(state:Session,mode:Mode,go:(String)->Unit) {
+internal fun Dashboard(state:Session,mode:Mode,go:(String)->Unit,tone:AppTone,selectTone:(AppTone)->Unit) {
     val deck=state.deck
     val index by GalleryStore.indexStatus.collectAsState()
     val scan by GalleryStore.sourceStatus.collectAsState()
@@ -168,11 +168,13 @@ fun Dashboard(state:Session,mode:Mode,go:(String)->Unit) {
         else if(rows==null) LinearProgressIndicator()
         else Text("${rows.sumOf { it.bytes }.mb()} · ${rows.sumOf { it.count }} files in ${rows.size} folders before filters",
             color=quiet,fontSize=14.sp)
+        Label("App color · ${tone.name}")
+        ThemePicker(tone,selectTone)
         Label("Review controls")
         Text("Each right swipe hides that file for 48 hours, even after restarting the app.",color=quiet)
         deck?.nextReturn?.let { until ->
             val time=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT)
-            Text("Next return · ${time.format(java.util.Date(until))}",color=mint)
+            Text("Next return · ${time.format(java.util.Date(until))}",color=highlight)
         }
         Text("Showing all Later items now or resetting Keep clears Undo history.",color=quiet)
         Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -181,7 +183,6 @@ fun Dashboard(state:Session,mode:Mode,go:(String)->Unit) {
         }
         HorizontalDivider()
         TextButton(onClick={go("practice")}){Text("Practice gestures")}
-        Text("StorageFlick ${BuildConfig.VERSION_NAME} · Offline · " +
-            if(BuildConfig.DEEP_SCAN) "Permanent deletion requires confirmation" else "Read only",fontSize=12.sp,color=quiet)
+        Text("StorageFlick ${BuildConfig.VERSION_NAME} · Offline",fontSize=12.sp,color=quiet)
     }
 }

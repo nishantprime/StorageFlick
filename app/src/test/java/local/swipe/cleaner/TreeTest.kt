@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TreeTest {
+    @Test fun deviceWalkNeverDescendsIntoSystemTrash() {
+        for(path in listOf("Android/.Trash", "Android/.Trash/com.sec.android.gallery3d/uuid/DCIM/pic.jpg",
+            "ANDROID/.tRaSh/clip.mp4","Android/private/hidden.jpg","Pictures/.Trash/item.png",
+            "DCIM/Camera/.Trashed-123-photo.jpg","Pictures/.pending-456-video.mp4")) {
+            assertFalse(path,safeRelative(path))
+        }
+        for(path in listOf("Android","Android/media","Android/media/com.whatsapp/WhatsApp/Media/Stickers/a.webp",
+            "Camera/.hidden/clip.mp4","Pictures/Trash art/keep.jpg","AndroidBackup/keep.jpg")) {
+            assertTrue(path,safeRelative(path))
+        }
+    }
+
     @Test fun folderGrantsMustMatchTheBuild() {
         val read=android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
         val write=android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION

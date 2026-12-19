@@ -49,7 +49,7 @@ fun StorageAccess(mode:Mode, choose:(Mode)->Unit, go:(String)->Unit, pick:(ScanR
             val choices=listOf(Mode.GALLERY,Mode.FOLDERS) + if(BuildConfig.DEEP_SCAN) listOf(Mode.DEEP) else emptyList()
             Column(Modifier.fillMaxWidth().background(surface,RoundedCornerShape(20.dp))) {
                 for(option in choices) {
-                    Row(Modifier.fillMaxWidth().background(if(mode==option) mint.copy(.08f) else androidx.compose.ui.graphics.Color.Transparent)
+                    Row(Modifier.fillMaxWidth().background(if(mode==option) highlight.copy(.08f) else androidx.compose.ui.graphics.Color.Transparent)
                         .selectable(selected=mode==option,role=Role.RadioButton,
                         enabled=!scan.running,onClick={if(mode!=option) choose(option)})
                         .padding(horizontal=14.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -108,13 +108,13 @@ fun StorageAccess(mode:Mode, choose:(Mode)->Unit, go:(String)->Unit, pick:(ScanR
                     TextButton(onClick=GalleryStore::stopScan) { Text("Pause scan") }
                 } else if(scan.failed) {
                     Text(scan.message,color=MaterialTheme.colorScheme.error)
-                } else if(scan.message!="No additional scan yet") Text(scan.message,color=mint)
+                } else if(scan.message!="No additional scan yet") Text(scan.message,color=highlight)
                 if(mode==Mode.FOLDERS || roots.isNotEmpty()) {
                     Text("Selected folders",fontWeight=Bold,fontSize=19.sp)
                     Text("Choose one folder at a time in internal storage. Subfolders are included. Use Filters on the deck to narrow the list.",color=quiet)
                     val available=!scan.running && (mode==Mode.FOLDERS || all)
                     if(mode==Mode.FOLDERS) {
-                        if(BuildConfig.DEEP_SCAN) Text("Read and write access allows deletion after both confirmations.",color=quiet,fontSize=13.sp)
+                        if(BuildConfig.DEEP_SCAN) Text("Choose a folder with read and write access.",color=quiet,fontSize=13.sp)
                         Button(onClick={pick(null)},enabled=available) { Text("Add folder") }
                     }
                     for(root in roots) {

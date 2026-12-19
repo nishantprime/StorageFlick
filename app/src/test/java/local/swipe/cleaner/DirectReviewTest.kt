@@ -11,6 +11,29 @@ class DirectReviewTest {
     private val stamp=FileStamp(1,23,100)
     private val plan=DirectPlan(listOf(one,two),mapOf(one.id to stamp,two.id to stamp.copy(inode=24)))
 
+    @Test fun samsungTrashDoesNotPoisonTheOtherSelections() {
+        val trash=one.copy(path="Android/.Trash/com.sec.android.gallery3d/uuid/DCIM/")
+        val stickers=(2L..97L).map { two.copy(row=-it,name="sticker$it.webp",mime="image/webp",
+            path="Android/media/com.whatsapp/WhatsApp/Media/Stickers/",externalKey="x:$it") }
+        val files=stickers+trash
+        val issues=reviewProblems(files,files.toSet())
+        assertEquals(setOf(trash.id),issues.keys)
+        assertNull(directBlock(files.filterNot { it.id in issues }))
+        assertNotNull(directBlock(files))
+    }
+
+    @Test fun inspectionListsAllFailuresAndNeverBuildsAPartialPlan() = runBlocking {
+        val third=two.copy(row=-3,name="three.jpg",externalKey="x:3")
+        val items=listOf(one,two,third)
+        val (partial,errors)=inspectBatch(items) {
+            when(it) { one->null; third->throw SecurityException(); else->stamp }
+        }
+        assertNull(partial)
+        assertEquals(setOf(one.id,third.id),errors.keys)
+        assertEquals(setOf(two.id),reviewProblems(items,setOf(one,third)).keys)
+        assertEquals(items,inspectBatch(items){stamp}.first!!.items)
+    }
+
     @Test fun blocksAmbiguousAndProtectedFiles() {
         assertNull(directBlock(plan.items))
         assertNotNull(directBlock(listOf(one,one)))

@@ -42,6 +42,34 @@ class GalleryIndex(private val context: Application,private val library: Library
         if(oldVersion<2) installSources(db)
     }
 
+    // Older builds indexed Samsung Gallery's recycling bin. Prune only cached
+    // metadata, including paused scans. Never modify media or saved decisions.
+    override fun onOpen(db:SQLiteDatabase) {
+        super.onOpen(db)
+        if(db.isReadOnly || db.rawQuery("SELECT 1 FROM stamps WHERE kind='safe_paths_v1'",null)
+                .use { it.moveToFirst() }) return
+        db.transaction {
+            for(table in listOf("extras","found","queue")) {
+                val rejected=mutableListOf<Long>()
+                rawQuery("SELECT rowid,path FROM $table",null).use { cursor ->
+                    while(cursor.moveToNext()) {
+                        val path=cursor.getString(1)
+                        if(path.isNotEmpty() && !safeRelative(path)) rejected+=cursor.getLong(0)
+                    }
+                }
+                compileStatement("DELETE FROM $table WHERE rowid=?").use { remove ->
+                    for(row in rejected) {
+                        remove.bindLong(1,row)
+                        remove.executeUpdateDelete()
+                    }
+                }
+            }
+            // Reconcile gallery rows under the new visibility rules on next sync.
+            execSQL("DELETE FROM stamps WHERE kind IN ('ready','pending')")
+            execSQL("INSERT INTO stamps VALUES('safe_paths_v1','',0,0,0)")
+        }
+    }
+
     private fun now()=Stamp(library.version(),library.generation())
     private fun stamp(kind: String)=readableDatabase.rawQuery(
         "SELECT version,generation FROM stamps WHERE kind=?",arrayOf(kind)).use {

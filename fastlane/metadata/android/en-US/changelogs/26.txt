@@ -1,0 +1,1 @@
+Choose an app color in Menu. Cobalt is the default. The launcher icon stays blue.

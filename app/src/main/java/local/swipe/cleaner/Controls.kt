@@ -78,21 +78,21 @@ internal fun DeckHeader(deck:Deck,source:String,enabled:Boolean,compact:Boolean,
         Row(Modifier.weight(1f).heightIn(min=48.dp).clip(RoundedCornerShape(16.dp))
             .clickable(enabled=enabled,role=Role.Button,onClick=filters)
             .padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically) {
-            Glyph(Mark.FILTER,if(active) mint else quiet,18.dp)
+            Glyph(Mark.FILTER,if(active) highlight else quiet,18.dp)
             Spacer(Modifier.width(8.dp))
-            Text("Filters",color=if(active) mint else Color.White,fontWeight=Bold,fontSize=14.sp)
+            Text("Filters",color=if(active) highlight else Color.White,fontWeight=Bold,fontSize=14.sp)
             Text("  ·  ${deck.filters.summary}",Modifier.weight(1f),fontSize=13.sp,color=quiet,
                 maxLines=1,overflow=TextOverflow.Ellipsis)
         }
         TextButton(enabled=enabled && canUndo,onClick=onUndo,
-            colors=ButtonDefaults.textButtonColors(disabledContentColor=if(canUndo) mint else quiet.copy(.55f))) {
+            colors=ButtonDefaults.textButtonColors(disabledContentColor=if(canUndo) highlight else quiet.copy(.55f))) {
             Glyph(Mark.UNDO,size=18.dp)
             Text("  Undo")
         }
     }
     Row(Modifier.fillMaxWidth().heightIn(min=52.dp),verticalAlignment=Alignment.CenterVertically) {
         if(compact) tools() else {
-            Glyph(Mark.DECK,mint,31.dp)
+            AppMark(34.dp)
             Column(Modifier.weight(1f).padding(start=10.dp)) {
                 Text(androidx.compose.ui.res.stringResource(R.string.app_name),fontWeight=Bold,
                     fontSize=19.sp,letterSpacing=(-.6).sp,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -102,7 +102,7 @@ internal fun DeckHeader(deck:Deck,source:String,enabled:Boolean,compact:Boolean,
         Row(Modifier.clip(RoundedCornerShape(18.dp)).background(surface).heightIn(min=48.dp)
             .clickable(enabled=enabled,role=Role.Button,onClick=bin).padding(horizontal=12.dp),
             verticalAlignment=Alignment.CenterVertically) {
-            Glyph(Mark.BIN,mint,19.dp)
+            Glyph(Mark.BIN,highlight,19.dp)
             Text("  Bin  $count",fontSize=14.sp,fontWeight=Bold)
             if(count>0 && !compact && showSize && width>with(LocalDensity.current){420.dp.toPx()}) Text(" · $bytes",color=quiet,fontSize=12.sp)
         }

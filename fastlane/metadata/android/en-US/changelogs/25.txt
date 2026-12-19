@@ -1,0 +1,1 @@
+New cobalt and white app icon. Review filenames and sizes before deletion. Clearer warnings explain what will happen to your files.

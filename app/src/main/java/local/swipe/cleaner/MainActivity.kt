@@ -34,10 +34,6 @@ import androidx.compose.ui.text.font.FontWeight.Companion.Bold
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.launch
 
-internal val mint = Color(0xFFA4F6D0)
-internal val ink = Color(0xFF0D1417)
-internal val surface = Color(0xFF1B292D)
-internal val quiet = Color(0xFFB2C3C6)
 private val coral = Color(0xFFFFA69A)
 private val lilac = Color(0xFFC8BEFF)
 private val shape = RoundedCornerShape(26.dp)
@@ -47,9 +43,9 @@ internal fun Long.mb() = when {
     this >= 1000 -> "%.1f KB".format(this/1000.0)
     else -> "$this B"
 }
-private val Choice.accent get() = when (this) {
+private val Choice.accent: Color @Composable get() = when (this) {
     Choice.BIN -> coral
-    Choice.KEEP -> mint
+    Choice.KEEP -> highlight
     Choice.LATER -> lilac
 }
 private val Choice.title get() = when (this) {
@@ -89,8 +85,7 @@ class MainActivity : ComponentActivity() {
         requestToken = savedInstanceState?.getString("deleteToken")
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary=mint,onPrimary=ink,secondary=lilac,background=ink,surface=surface,
-                onSurface=Color.White,onSurfaceVariant=quiet,outline=Color(0xFF506267),outlineVariant=Color(0xFF2B3A40),error=coral)) {
+            StorageFlickTheme { tone,selectTone ->
                 val state by GalleryStore.session.collectAsState()
                 val deck = state.deck
                 val app=this@MainActivity
@@ -142,7 +137,7 @@ class MainActivity : ComponentActivity() {
                             page=="practice" -> Practice(true,go)
                             page=="access" ->
                                 StorageAccess(mode,choose,go,pick,request,settings,asked)
-                            page=="dashboard" && state.access!=null -> Dashboard(state,mode,go)
+                            page=="dashboard" && state.access!=null -> Dashboard(state,mode,go,tone,selectTone)
                             mode==Mode.DEMO -> Practice(false,go)
                             mode==Mode.INTRO -> Introduction(go)
                             state.error!=null -> Column(Modifier.padding(28.dp)) {
@@ -198,10 +193,10 @@ private fun Review(deck: Deck, state: Session, request: ()->Unit, dashboard:()->
             Row(Modifier.fillMaxWidth().clickable(enabled=enabled,role=Role.Button,onClick=openBin)
                 .heightIn(min=40.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
                 Text(if(progress.reached) "Goal queued · Review Bin" else "${progress.queued.mb()} of ${progress.target.mb()} queued",
-                    color=mint,fontSize=13.sp,fontWeight=Bold)
+                    color=highlight,fontSize=13.sp,fontWeight=Bold)
                 LinearProgressIndicator(progress={progress.fraction},modifier=Modifier.weight(1f).padding(horizontal=12.dp),
-                    color=mint,trackColor=surface)
-                Glyph(Mark.NEXT,mint,16.dp)
+                    color=highlight,trackColor=surface)
+                Glyph(Mark.NEXT,highlight,16.dp)
             }
         }
         Spacer(Modifier.height(if(compact) 2.dp else 6.dp))
@@ -365,7 +360,7 @@ internal fun SwipeArea(cards: List<Media>, busy: Boolean, modifier: Modifier, de
                                 item.animationClip -> "WHATSAPP GIF   ·   MP4"
                                 item.video -> if(item.duration>0) "VIDEO   ·   "+durationText(item.duration) else "VIDEO"
                                 item.gif -> "GIF"
-                                else -> "PHOTO" },letterSpacing=1.sp,fontSize=12.sp,color=mint,fontWeight=Bold)
+                                else -> "PHOTO" },letterSpacing=1.sp,fontSize=12.sp,color=highlight,fontWeight=Bold)
                             Text(item.name,fontSize=if(compact) 14.sp else 17.sp,fontWeight=Bold,maxLines=if(compact) 1 else 2,overflow=TextOverflow.Ellipsis)
                         }
                         if(item.video) Box(Modifier.align(Alignment.Center).clip(CircleShape)
@@ -383,8 +378,8 @@ internal fun SwipeArea(cards: List<Media>, busy: Boolean, modifier: Modifier, de
     Spacer(Modifier.height(if(compact) 6.dp else 14.dp))
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
         for (choice in listOf(Choice.BIN,Choice.KEEP,Choice.LATER)) {
-            val background=if(choice==Choice.KEEP) mint else choice.accent.copy(alpha=.12f).compositeOver(ink)
-            val foreground=if(choice==Choice.KEEP) ink else choice.accent
+            val background=if(choice==Choice.KEEP) MaterialTheme.colorScheme.primaryContainer else choice.accent.copy(alpha=.12f).compositeOver(ink)
+            val foreground=if(choice==Choice.KEEP) MaterialTheme.colorScheme.onPrimaryContainer else choice.accent
             val blocked=slow || (status==PreviewStatus.UNAVAILABLE && !status.allows(choice,item.video))
             Button(onClick={if (!dragging && !settling) finish(choice)},
                 enabled=!busy && !dragging && !settling && status.allows(choice,item.video),
@@ -421,6 +416,7 @@ private fun Bin(deck: Deck, busy: Boolean, back: ()->Unit, submit: (List<Media>,
     val gridState=rememberLazyGridState()
     val listState=key(deck.checked) { androidx.compose.foundation.lazy.rememberLazyListState() }
     var preview by remember(deck.checked) { mutableStateOf(false) }
+    var problems by remember(deck.checked) { mutableStateOf(emptyMap<String,String>()) }
     var focused by remember { mutableStateOf<Media?>(null) }
     val notice by GalleryStore.notice.collectAsState()
     val results by GalleryStore.results.collectAsState()
@@ -435,7 +431,7 @@ private fun Bin(deck: Deck, busy: Boolean, back: ()->Unit, submit: (List<Media>,
         return
     }
     if (preview) {
-        SelectionReview(deck.checked, listState, busy, { preview=false }, { focused=it }) {
+        SelectionReview(deck.checked, listState, busy, problems, {problems=it}, { preview=false }, { focused=it }) {
             preview=false
             submit(deck.checked,it)
         }
@@ -455,7 +451,7 @@ private fun Bin(deck: Deck, busy: Boolean, back: ()->Unit, submit: (List<Media>,
         if(deck.unavailable>0) Text("${deck.unavailable} unavailable · saved but excluded from selection",color=quiet)
         if (deck.bin.isEmpty()) {
             Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally) {
-                Glyph(Mark.BIN,mint,46.dp)
+                Glyph(Mark.BIN,highlight,46.dp)
                 Spacer(Modifier.height(16.dp))
                 Text(if(deck.unavailable>0) "No accessible files" else "Your Bin is empty",fontWeight=Bold,fontSize=24.sp)
                 Text(if(deck.unavailable>0) "Check the source in Storage access." else "Swipe left to review a file here.",color=quiet)
@@ -469,7 +465,7 @@ private fun Bin(deck: Deck, busy: Boolean, back: ()->Unit, submit: (List<Media>,
                 }
             }
             if(mixed) {
-                Text("Gallery and other files need separate deletion requests. Narrow your selection below.",color=quiet,fontSize=13.sp)
+                Text("Review gallery files and scanned files separately.",color=quiet,fontSize=13.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     TextButton(enabled=!busy,onClick={GalleryStore.update {it.narrowSelection(true)}}) { Text("Gallery only ($galleryCount)") }
                     TextButton(enabled=!busy,onClick={GalleryStore.update {it.narrowSelection(false)}}) { Text("Other files only (${count-galleryCount})") }
@@ -481,10 +477,10 @@ private fun Bin(deck: Deck, busy: Boolean, back: ()->Unit, submit: (List<Media>,
                     val checked=item.id in deck.selected
                     val corner=RoundedCornerShape(15.dp)
                     Box(Modifier.aspectRatio(1f).clip(corner).border(if(checked) 3.dp else 0.dp,
-                        if(checked) mint else Color.Transparent,corner)
+                        if(checked) highlight else Color.Transparent,corner)
                         .clickable(enabled=!busy,onClickLabel="Preview ${item.name}") { focused=item }) {
                         Preview(item,Modifier.matchParentSize(),small=true)
-                        if(checked) Box(Modifier.matchParentSize().background(mint.copy(.12f)))
+                        if(checked) Box(Modifier.matchParentSize().background(highlight.copy(.12f)))
                         if(item.video) Box(Modifier.align(Alignment.TopStart).padding(4.dp)) {
                             Pill(if(item.duration>0) durationText(item.duration) else "Video")
                         }
@@ -497,7 +493,7 @@ private fun Bin(deck: Deck, busy: Boolean, back: ()->Unit, submit: (List<Media>,
             }
             TextButton(onClick={GalleryStore.update(Deck::restoreUnchecked)},modifier=Modifier.fillMaxWidth(),
                 enabled=!busy && count<deck.bin.size) { Text("Return unchecked to deck (${deck.bin.size-count})") }
-            Button(onClick={GalleryStore.checkPreview(deck){preview=true}},enabled=!busy && count>0,
+            Button(onClick={GalleryStore.checkPreview(deck){problems=it; preview=true}},enabled=!busy && count>0,
                 modifier=Modifier.fillMaxWidth().heightIn(min=54.dp)) { Text("Preview selection ($count)") }
             if(!compactWindow())
                 Text(if(count==0) "Tap to preview · Use checkboxes to select" else "Previewing your selection keeps files in place",
@@ -517,7 +513,7 @@ private fun Details(item: Media, dismiss: ()->Unit) {
                 (if(item.sourceUri==null) "Added" else "Modified") to if(item.added>0) date.format(java.util.Date(item.added*1000)) else "Unknown")
             if(item.video && item.duration>0) entries.add("Duration" to durationText(item.duration))
             for ((label,value) in entries) {
-                Text(label,color=mint,fontWeight=Bold,fontSize=12.sp)
+                Text(label,color=highlight,fontWeight=Bold,fontSize=12.sp)
                 Text(value,Modifier.padding(bottom=10.dp))
             }
         }

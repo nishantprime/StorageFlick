@@ -415,41 +415,37 @@ object GalleryStore {
 
     fun update(change: (Deck)->Deck) = commit(null, null, change)
 
-    fun checkPreview(deck: Deck, show: () -> Unit) = serial {
+    fun checkPreview(deck: Deck, show: (Map<String,String>) -> Unit) = serial {
         val state = mutable.value
         if (state.deck?.checked != deck.checked || deck.checked.isEmpty()) throw Changed()
         mutable.value = state.copy(busy=true)
-        val matches = withContext(Dispatchers.IO) {
-            index.resolve(version(),deck.checked.map { it.id }).toSet() == deck.checked.toSet()
+        val problems = withContext(Dispatchers.IO) {
+            reviewProblems(deck.checked,index.resolve(version(),deck.checked.map { it.id }).toSet())
         }
-        if (!matches) throw Changed()
         mutable.value = state
-        show()
+        show(problems)
     }
 
     // Only the random request token goes in Activity state. Never re-launch a
     // prompt after interruption or infer consent from a missing gallery row.
     internal val results = MutableStateFlow<List<FileResult>>(emptyList())
 
-    internal fun prepareDirect(items: List<Media>, show: (DirectPlan?,String?) -> Unit) = serial {
+    internal fun prepareDirect(items: List<Media>, show: (DirectPlan?,Map<String,String>) -> Unit) = serial {
         val state = mutable.value
         if (!BuildConfig.DEEP_SCAN || state.busy || deletion != null ||
             state.deck?.checked != items || directBlock(items) != null) {
-            show(null,"Selection changed. Review again.")
+            show(null,emptyMap())
             return@serial
         }
         mutable.value = state.copy(busy=true)
         try {
-            val stamps = withContext(Dispatchers.IO) {
-                items.associate { item ->
-                    currentCoroutineContext().ensureActive()
-                    item.id to (inspectDirect(app,item) ?: throw Changed())
-                }
+            val (plan,problems) = withContext(Dispatchers.IO) {
+                inspectBatch(items) { inspectDirect(app,it) }
             }
-            show(DirectPlan(items.toList(),stamps),null)
+            show(plan,problems)
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) {
-            show(null,"Check All Files Access or reselect the folder with write access. Changed or unsupported files must be unchecked.")
+            show(null,emptyMap())
         } finally {
             if (mutable.value.deck === state.deck) mutable.value=state
         }
@@ -513,7 +509,7 @@ object GalleryStore {
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             deletion = null
-            notice.value = "Couldn’t verify the selection or open Android confirmation. Refresh and review again."
+            notice.value = "Couldn’t start deletion. Refresh the Bin and try again."
         } finally {
             if (mutable.value.deck === deck) mutable.value = state
         }
@@ -527,7 +523,7 @@ object GalleryStore {
         }
         if (!approved) {
             deletion = null
-            notice.value = "Android didn’t confirm deletion. Your Bin choices were kept."
+            notice.value = "Deletion canceled. Your selection is still in the Bin."
             return
         }
         deletion = batch.copy(approved=true)
@@ -550,10 +546,10 @@ object GalleryStore {
                 db.forgetVerified(gone)
                 gone.size
             }
-            notice.value = "Verified $count of ${batch.items.size} removed from the gallery. Other Bin entries were kept."
+            notice.value = "Removed $count of ${batch.items.size} from the gallery."
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) {
-            notice.value = "Android approved deletion. Couldn’t verify the result. Check the gallery."
+            notice.value = "Couldn’t verify which files were deleted. Check your gallery before trying again."
         }
         undo = emptyList()
         selection = emptySet()

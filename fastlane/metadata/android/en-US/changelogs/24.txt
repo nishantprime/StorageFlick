@@ -1,0 +1,1 @@
+Skip system trash and protected Android folders during scanning. Remove stale entries from the local index. Review blocked files first and uncheck them together without affecting other selections.

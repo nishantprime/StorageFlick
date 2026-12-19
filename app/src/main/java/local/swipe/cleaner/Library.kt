@@ -47,7 +47,10 @@ class Library(private val context: android.app.Application) {
     fun version() = MediaStore.getVersion(context,volume) ?: error("Storage unavailable")
     fun generation() = MediaStore.getGeneration(context,volume)
 
-    private val visible = "media_type IN (1,3) AND is_pending=0 AND is_trashed=0 AND _size>0"
+    private val visible = "media_type IN (1,3) AND is_pending=0 AND is_trashed=0 AND _size>0" +
+        " AND (relative_path IS NULL OR ((relative_path NOT LIKE 'Android/%' OR relative_path LIKE 'Android/media/%')" +
+        " AND relative_path NOT LIKE '.Trash/%' AND relative_path NOT LIKE '%/.Trash/%'))" +
+        " AND (_display_name IS NULL OR (_display_name NOT LIKE '.trashed-%' AND _display_name NOT LIKE '.pending-%'))"
 
     fun fullAccess() = context.galleryEnabled() && context.accessLabel()=="Gallery"
 

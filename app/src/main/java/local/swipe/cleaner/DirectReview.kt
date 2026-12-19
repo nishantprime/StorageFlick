@@ -11,14 +11,52 @@ internal enum class Outcome(val label: String) {
 internal data class FileResult(val item: Media, val outcome: Outcome)
 internal val Media.relative get() = path + name
 
+internal fun directIssue(item:Media):String? = with(item) {
+    when {
+        !safeRelative(relative) || (relative.startsWith("Android/",true) && !relative.startsWith("Android/media/",true)) ->
+            "System trash or protected location"
+        row>=0 || externalKey?.startsWith("x:")!=true || sourceUri==null ||
+            name.isBlank() || '/' in name || (path.isNotEmpty() && !path.endsWith('/')) ||
+            mediaType(name)!=mime -> "Unsupported file or location"
+        bytes<=0 || modified<=0 -> "Size or modification date unavailable"
+        else -> null
+    }
+}
+
+internal fun reviewProblems(items:List<Media>, live:Set<Media>):Map<String,String> {
+    val problems=linkedMapOf<String,String>()
+    val seen=mutableSetOf<String>()
+    for(item in items) {
+        val reason=when {
+            !item.galleryItem && directIssue(item)!=null -> directIssue(item)
+            item !in live -> "Moved, changed or no longer accessible"
+            !item.galleryItem && !seen.add(item.relative.lowercase()) -> "Duplicate of another selected path"
+            else -> null
+        }
+        if(reason!=null) problems[item.id]=reason
+    }
+    return problems
+}
+
+internal suspend fun inspectBatch(items:List<Media>, inspect:(Media)->FileStamp?):Pair<DirectPlan?,Map<String,String>> {
+    val stamps=mutableMapOf<String,FileStamp>()
+    val problems=linkedMapOf<String,String>()
+    for(item in items) {
+        currentCoroutineContext().ensureActive()
+        val stamp=try { inspect(item) }
+            catch(e:CancellationException) { throw e }
+            catch(_:Exception) { null }
+        if(stamp==null) problems[item.id]=if(item.sourceUri?.startsWith("file:")==true)
+            "File changed or write access unavailable" else "File changed or folder no longer allows deletion"
+        else stamps[item.id]=stamp
+    }
+    return (if(problems.isEmpty()) DirectPlan(items.toList(),stamps) else null) to problems
+}
+
 internal fun directBlock(items: List<Media>): String? = when {
     items.isEmpty() || items.size > MAX_DELETE -> "Select between 1 and $MAX_DELETE files."
-    items.any { it.galleryItem } -> "Review gallery files separately. They use Android confirmation."
-    items.any { it.row >= 0 || it.externalKey?.startsWith("x:") != true || it.sourceUri == null ||
-        it.bytes <= 0 || it.modified <= 0 || it.name.isBlank() || '/' in it.name ||
-        (it.path.isNotEmpty() && !it.path.endsWith('/')) || !safeRelative(it.relative) ||
-        mediaType(it.name) != it.mime || (it.relative.startsWith("Android/",true) &&
-            !it.relative.startsWith("Android/media/",true)) } -> "Unsupported or protected item. Uncheck it to continue."
+    items.any { it.galleryItem } -> "Review gallery files and scanned files separately."
+    items.any { directIssue(it)!=null } -> "Some files need attention."
     items.distinctBy { it.id }.size != items.size ||
         items.distinctBy { it.relative.lowercase() }.size != items.size -> "Duplicate files. Refresh the Bin."
     else -> null

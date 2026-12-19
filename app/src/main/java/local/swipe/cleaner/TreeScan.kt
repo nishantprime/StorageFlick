@@ -17,8 +17,10 @@ import java.security.MessageDigest
 const val DEEP_ROOT="device"
 fun safeRelative(path: String): Boolean {
     val parts=path.trimEnd('/').split('/')
-    return parts.none { it.isBlank() || it=="." || it==".." || '\\' in it } &&
-        !(parts[0].equals("Android",true) && parts.getOrNull(1)?.lowercase() in setOf("data","obb"))
+    // Walk Android itself to reach Android/media, never the system-managed siblings.
+    if(parts.size>1 && parts[0].equals("Android",true) && !parts[1].equals("media",true)) return false
+    return parts.none { it.isBlank() || it=="." || it==".." || '\\' in it ||
+        it.equals(".Trash",true) || it.startsWith(".trashed-",true) || it.startsWith(".pending-",true) }
 }
 fun containsPath(root: String, child: String)=root.equals(child,true) || child.startsWith(root.trimEnd('/')+"/",true)
 fun overlappingFolder(next:ScanRoot, existing:List<ScanRoot>)=existing.firstOrNull {
@@ -115,7 +117,7 @@ class TreeScan(private val app:Context,private val index:GalleryIndex) {
         if(root.key==DEEP_ROOT) return scanDirectory(path,emit)
         val tree=root.key.toUri()
         val list=Docs.buildChildDocumentsUriUsingTree(tree,"primary:$path")
-        val projection=arrayOf(Doc.COLUMN_DOCUMENT_ID,Doc.COLUMN_MIME_TYPE,Doc.COLUMN_SIZE,Doc.COLUMN_LAST_MODIFIED)
+        val projection=arrayOf(Doc.COLUMN_DOCUMENT_ID,Doc.COLUMN_MIME_TYPE,Doc.COLUMN_SIZE,Doc.COLUMN_LAST_MODIFIED,Doc.COLUMN_FLAGS)
         val c=resolver.query(list,projection,null,null,null) ?: error("Provider unavailable")
         c.use {
             while(c.moveToNext()) {
@@ -126,6 +128,7 @@ class TreeScan(private val app:Context,private val index:GalleryIndex) {
                 if(!safeRelative(relative) || relative.substringBeforeLast('/',"")!=path) continue
                 val folder=c.getString(1)==Doc.MIME_TYPE_DIR
                 if(!folder && mediaType(relative)==null) continue
+                if(!folder && BuildConfig.DEEP_SCAN && c.getInt(4) and Doc.FLAG_SUPPORTS_DELETE == 0) continue
                 val uri=Docs.buildDocumentUriUsingTree(tree,doc)
                 emit(Found(relative,uri.toString(),folder,c.getLong(2),c.getLong(3)))
             }
@@ -144,7 +147,7 @@ class TreeScan(private val app:Context,private val index:GalleryIndex) {
                         continue
                     }
                     val mime=mediaType(f.relative) ?: continue
-                    if(f.size<=0) continue
+                    if(f.size<=0 || (BuildConfig.DEEP_SCAN && f.changed<=0)) continue
                     val name=f.relative.substringAfterLast('/')
                     val hash=digest.digest((root.key+"\u0000"+f.relative).toByteArray())
                     val id="x:"+android.util.Base64.encodeToString(hash,android.util.Base64.NO_WRAP)+":${f.size}:${f.changed}"
@@ -248,11 +251,13 @@ class TreeScan(private val app:Context,private val index:GalleryIndex) {
     }
 
     fun valid(item:Media):Boolean {
+        if(!safeRelative(item.relative) || (BuildConfig.DEEP_SCAN && directIssue(item)!=null)) return false
         val uri=item.sourceUri?.toUri() ?: return false
         if(uri.scheme=="file") return verifyLocal(item,uri)
         return try {
-            resolver.query(uri,arrayOf(Doc.COLUMN_SIZE,Doc.COLUMN_LAST_MODIFIED),null,null,null)?.use {
-                it.moveToFirst() && it.getLong(0)==item.bytes && it.getLong(1)==item.modified
+            resolver.query(uri,arrayOf(Doc.COLUMN_SIZE,Doc.COLUMN_LAST_MODIFIED,Doc.COLUMN_FLAGS),null,null,null)?.use {
+                it.moveToFirst() && it.getLong(0)==item.bytes && it.getLong(1)==item.modified &&
+                    (!BuildConfig.DEEP_SCAN || it.getInt(2) and Doc.FLAG_SUPPORTS_DELETE != 0)
             }==true
         } catch(_:Exception) { false }
     }

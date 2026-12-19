@@ -2,6 +2,10 @@ package local.swipe.cleaner
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -46,10 +50,13 @@ internal fun BinViewer(item: Media, busy: Boolean, checked: Boolean, close: () -
 }
 
 @Composable
-internal fun SelectionReview(files: List<Media>, listState:LazyListState, busy: Boolean, back: () -> Unit,
+internal fun SelectionReview(files: List<Media>, listState:LazyListState, busy: Boolean,
+                             problems:Map<String,String>, report:(Map<String,String>)->Unit, back: () -> Unit,
                              open: (Media) -> Unit, submit: (DeleteConfirmation) -> Unit) {
     BackHandler(onBack=back)
     val direct = files.any { !it.galleryItem }
+    val ordered=remember(files,problems) { files.sortedBy { it.id !in problems } }
+    LaunchedEffect(problems) { if(problems.isNotEmpty()) listState.scrollToItem(0) }
     val block = when {
         !BuildConfig.DEEP_SCAN -> "Read-only review build"
         direct -> directBlock(files)
@@ -59,65 +66,91 @@ internal fun SelectionReview(files: List<Media>, listState:LazyListState, busy: 
     var error by remember(files) { mutableStateOf<String?>(null) }
     var finalStep by remember(files) { mutableStateOf(false) }
     val size = files.sumOf { it.bytes }
-    val total = (if (files.size == 1) "1 file" else "%,d files".format(files.size)) + " · %,d bytes".format(size)
+    val count = if (files.size == 1) "1 file" else "%,d files".format(files.size)
+    val total = "$count · ${size.mb()}"
     val warning = Color(0xFFFFAB9F)
     val session by GalleryStore.session.collectAsState()
     var confirmation by remember(files,session.revision) { mutableStateOf<DeleteConfirmation?>(null) }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         ScreenBar("Review selection",back)
-        Text(total, color=mint, modifier=Modifier.padding(bottom=8.dp))
+        Row(Modifier.fillMaxWidth().padding(vertical=8.dp), verticalAlignment=Alignment.CenterVertically) {
+            Text(total, color=highlight,fontWeight=Bold,modifier=Modifier.weight(1f))
+            Text("%,d bytes".format(size),color=quiet,fontSize=12.sp)
+        }
+        HorizontalDivider()
         LazyColumn(Modifier.weight(1f),state=listState) {
-            items(files, key={it.id}) { item ->
-                Row(Modifier.fillMaxWidth().clickable { open(item) }.padding(vertical=8.dp),
+            items(ordered, key={it.id}) { item ->
+                val reason=problems[item.id]
+                Row(Modifier.fillMaxWidth().clickable(enabled=reason==null) { open(item) }.padding(vertical=8.dp),
                     verticalAlignment=Alignment.CenterVertically) {
-                    Preview(item, Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)), small=true)
+                    if(reason==null) Preview(item, Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)), small=true)
+                    else Box(Modifier.size(56.dp),contentAlignment=Alignment.Center) { Glyph(Mark.INFO,warning) }
                     Column(Modifier.weight(1f).padding(horizontal=10.dp)) {
                         Text(item.name)
-                        Text(item.path.ifBlank { item.folder }, color=quiet, fontSize=12.sp)
+                        if(reason!=null) Text(reason,color=warning,fontWeight=Bold,fontSize=13.sp)
+                        Text(item.path.ifBlank { item.folder }, color=quiet, fontSize=12.sp,
+                            lineHeight=16.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
                         Text(when {
                             item.galleryItem -> "Gallery"
                             item.sourceUri?.startsWith("file:")==true -> "Deep scan"
                             else -> "Selected folder"
-                        }, color=mint, fontSize=12.sp)
+                        }, color=highlight, fontSize=12.sp)
                     }
                     Text(item.bytes.mb(), fontSize=12.sp)
                 }
             }
         }
-        if (block != null) Text(block, color=quiet, modifier=Modifier.padding(vertical=12.dp))
+        if(problems.isNotEmpty()) {
+            Text("Unavailable files are listed first. Uncheck them to continue.",color=warning)
+            Button(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={
+                GalleryStore.update { it.copy(selected=it.selected-problems.keys) }
+                back()
+            }) { Text("Uncheck blocked files (${problems.size})") }
+        }
+        else if (block != null) Text(block, color=quiet, modifier=Modifier.padding(vertical=12.dp))
         else {
             error?.let { Text(it, color=warning) }
-            Text("Two confirmations in StorageFlick. Permanent deletion skips trash.", color=warning)
+            HorizontalDivider()
+            Text("Deleted files skip the trash.", color=quiet, fontSize=14.sp,modifier=Modifier.padding(top=12.dp))
             OutlinedButton(onClick={
-                if(direct) GalleryStore.prepareDirect(files) { checked, message ->
+                if(direct) GalleryStore.prepareDirect(files) { checked, failures ->
                     plan=checked
                     confirmation=checked?.let { DeleteConfirmation(files) }
-                    error=message
+                    report(failures)
+                    error=if(checked==null && failures.isEmpty()) "Selection changed. Return to the Bin and review again." else null
                     finalStep=false
                 } else {
                     finalStep=false
                     confirmation=DeleteConfirmation(files)
                 }
-            }, enabled=!busy, modifier=Modifier.fillMaxWidth()) {
-                Text(if(busy) "Checking files…" else "Review permanent deletion", color=warning)
+            }, enabled=!busy, modifier=Modifier.fillMaxWidth().padding(top=6.dp).heightIn(min=50.dp)) {
+                Text(if(busy) "Checking files…" else "Delete selected files…", color=warning)
             }
         }
     }
-    confirmation?.let { approval ->
+    confirmation?.takeIf { problems.isEmpty() && block==null }?.let { approval ->
         key(approval,finalStep) {
             var acknowledged by remember { mutableStateOf(false) }
             AlertDialog(onDismissRequest={confirmation=null; plan=null},
-                title={Text(if(finalStep) "2 of 2 · Delete now?" else "1 of 2 · Confirm selection")},
-                text={Column {
-                    Text(total + if(finalStep) "\n\nThis may delete the files immediately. You cannot undo it."
-                        else "\n\nCheck the names and folders before continuing. Synced copies may be affected.")
-                    if(finalStep) Row(verticalAlignment=Alignment.CenterVertically) {
-                        Checkbox(acknowledged,{acknowledged=it})
-                        Text("I understand this is permanent")
+                title={Text(if(finalStep) "Delete $count permanently?" else "Check your selection")},
+                text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Text(total,color=if(finalStep) warning else highlight,fontWeight=Bold,fontSize=17.sp)
+                    if(!finalStep) {
+                        for(item in files.take(3)) Text(item.name,maxLines=2,overflow=TextOverflow.Ellipsis)
+                        if(files.size>3) Text("And ${files.size-3} more",color=quiet)
+                        Text("Only the selected files will be deleted. Synced copies may also be affected.",color=quiet)
+                    } else {
+                        Text("Files deleted here won’t go to the trash.")
+                        Row(Modifier.fillMaxWidth().toggleable(value=acknowledged,role=Role.Checkbox,
+                            onValueChange={acknowledged=it}).heightIn(min=52.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Checkbox(acknowledged,null)
+                            Text("I understand this can’t be undone.",Modifier.padding(start=10.dp))
+                        }
                     }
                 }},
                 dismissButton={TextButton(onClick={confirmation=null; plan=null}) { Text("Cancel") }},
-                confirmButton={TextButton(enabled=!busy && (!finalStep || acknowledged),onClick={
+                confirmButton={Button(enabled=!busy && (!finalStep || acknowledged),
+                    colors=ButtonDefaults.buttonColors(containerColor=if(finalStep) warning else highlight,contentColor=ink),onClick={
                     if(!finalStep) {
                         approval.advance()
                         finalStep=true
@@ -129,7 +162,7 @@ internal fun SelectionReview(files: List<Media>, listState:LazyListState, busy: 
                             GalleryStore.submitDirect(checked,approval)
                         } else submit(approval)
                     }
-                }) { Text(if(finalStep) "Delete permanently" else "Continue",color=warning) }}
+                }) { Text(if(finalStep) "Delete permanently" else "Continue") }}
             )
         }
     }
@@ -142,7 +175,7 @@ internal fun DirectResults(results:List<FileResult>, close:()->Unit) {
         Text("Deletion results", fontWeight=Bold, fontSize=24.sp)
         Text(Outcome.entries.joinToString(" · ") { kind ->
             "${results.count { it.outcome==kind }} ${kind.name.lowercase()}"
-        }, color=mint)
+        }, color=highlight)
         LazyColumn(Modifier.weight(1f)) {
             items(results,key={it.item.id}) { result ->
                 Text(result.item.relative,Modifier.padding(top=12.dp))
