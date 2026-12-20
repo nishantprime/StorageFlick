@@ -26,17 +26,19 @@ import androidx.compose.ui.unit.*
 @Composable
 internal fun BinViewer(item: Media, busy: Boolean, checked: Boolean, close: () -> Unit) {
     var playing by remember(item.id) { mutableStateOf(false) }
+    val zoom=remember(item.id) { PinchZoom() }
     BackHandler { if (playing) playing=false else close() }
     Column(Modifier.fillMaxSize().padding(12.dp)) {
         ScreenBar("Preview",close) {
             Checkbox(checked, { GalleryStore.update { it.toggle(item.id) } }, enabled=!busy,
                 modifier=Modifier.semantics { contentDescription="Select file" })
         }
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment=Alignment.Center) {
-            if (playing) Video(item, Modifier.matchParentSize()) { playing=false }
+        Box(Modifier.weight(1f).fillMaxWidth().clip(androidx.compose.ui.graphics.RectangleShape).pinch(zoom),
+            contentAlignment=Alignment.Center) {
+            if (playing) Video(item, Modifier.matchParentSize(),zoom) { playing=false }
             else {
-                Preview(item, Modifier.matchParentSize(), active=true)
-                if (item.video) Box(Modifier.clickable(onClickLabel="Play video") { playing=true }) {
+                Preview(item, Modifier.matchParentSize(), active=true,zoom=zoom)
+                if (item.video && !zoom.holding) Box(Modifier.clickable(onClickLabel="Play video") { playing=true }) {
                     PlaybackSymbol(false)
                 }
             }

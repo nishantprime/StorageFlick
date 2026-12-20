@@ -250,6 +250,7 @@ private fun Review(deck: Deck, state: Session, request: ()->Unit, dashboard:()->
 @Composable
 internal fun SwipeArea(cards: List<Media>, busy: Boolean, modifier: Modifier, demo: ((Choice)->Unit)?=null, lock: (Boolean)->Unit) {
     val item = cards.first()
+    val zoom=remember(item.id) { PinchZoom() }
     val compact=compactWindow()
     val haptics=LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -311,7 +312,13 @@ internal fun SwipeArea(cards: List<Media>, busy: Boolean, modifier: Modifier, de
             lock(false)
         }
     }
-    Box(modifier.fillMaxWidth().onSizeChanged { bounds=it }.clip(RectangleShape)) {
+    Box(modifier.fillMaxWidth().onSizeChanged { bounds=it }.clip(RectangleShape).pinch(zoom) {
+        if(dragging) {
+            dragging=false
+            delta=Offset.Zero
+            lock(false)
+        }
+    }) {
         // Keep the same composable, image and pending decode as a card moves to the front.
         cards.forEachIndexed { index, card ->
             key(card.id) {
@@ -319,9 +326,9 @@ internal fun SwipeArea(cards: List<Media>, busy: Boolean, modifier: Modifier, de
                 val gesture=if (!front) Modifier.clearAndSetSemantics {} else Modifier.pointerInput(card.id) {
                     detectDragGestures(
                         onDragStart={ start ->
-                            if(!settling && !currentBusy && status!=PreviewStatus.LOADING &&
+                            if(!zoom.holding && !settling && !currentBusy && status!=PreviewStatus.LOADING &&
                                 (!playing || start.y < size.height-controlsHeight)) {
-                                playing=false; dragging=true; lock(true)
+                                dragging=true; lock(true)
                             }
                         },
                         onDragCancel={if(dragging) finish(null)},
@@ -338,13 +345,14 @@ internal fun SwipeArea(cards: List<Media>, busy: Boolean, modifier: Modifier, de
                     rotationZ=if(front) delta.x/size.width.coerceAtLeast(1f)*11f else 0f
                     alpha=if(index<2) 1f else 0f
                 }.clip(shape).then(gesture)) cardContent@{
-                    if(demo!=null && !card.video) SampleArt(card.row.toInt(),Modifier.matchParentSize()) else Preview(card,Modifier.matchParentSize(),active=front && !dragging && !settling && !playing,
+                    if(demo!=null && !card.video) SampleArt(card.row.toInt(),Modifier.matchParentSize().zoomLayer(if(front) zoom else null)) else Preview(card,Modifier.matchParentSize(),active=front && !dragging && !settling && !playing,
+                        zoom=if(front && !playing) zoom else null,
                         report=if(front) { value -> status=value } else null)
-                    if(!front || !playing) Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                    if(!front || (!playing && !zoom.holding)) Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                         0f to Color.Black.copy(.45f),.25f to Color.Transparent,.7f to Color.Transparent,1f to Color.Black.copy(.78f))))
                     if (!front) return@cardContent
-                    if (playing) Video(item,Modifier.matchParentSize()) {playing=false}
-                    else {
+                    if (playing) Video(item,Modifier.matchParentSize(),zoom) {playing=false}
+                    else if(!zoom.holding) {
                         Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                             Box(Modifier.weight(1f).padding(end=6.dp)) { Pill(item.folder.ifBlank { "Storage" }) }
                             Pill(item.bytes.mb())
@@ -382,7 +390,7 @@ internal fun SwipeArea(cards: List<Media>, busy: Boolean, modifier: Modifier, de
             val foreground=if(choice==Choice.KEEP) MaterialTheme.colorScheme.onPrimaryContainer else choice.accent
             val blocked=slow || (status==PreviewStatus.UNAVAILABLE && !status.allows(choice,item.video))
             Button(onClick={if (!dragging && !settling) finish(choice)},
-                enabled=!busy && !dragging && !settling && status.allows(choice,item.video),
+                enabled=!busy && !zoom.holding && !dragging && !settling && status.allows(choice,item.video),
                 modifier=Modifier.weight(1f).heightIn(min=if(compact) 48.dp else 56.dp),shape=RoundedCornerShape(18.dp),
                 contentPadding=PaddingValues(4.dp),colors=ButtonDefaults.buttonColors(
                     containerColor=background,contentColor=foreground,
@@ -401,7 +409,7 @@ internal fun SwipeArea(cards: List<Media>, busy: Boolean, modifier: Modifier, de
             slow -> "Saving your choice…"
             status==PreviewStatus.UNAVAILABLE && item.video -> "No thumbnail · Play or swipe to review"
             status==PreviewStatus.UNAVAILABLE -> "Preview unavailable · Choose Later to skip"
-            else -> "Later hides for 48h  ·  Swipes never delete"
+            else -> "Pinch to zoom  ·  Later hides for 48h"
         },fontSize=12.sp,color=quiet)
     }
 }

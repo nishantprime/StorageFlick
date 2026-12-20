@@ -118,8 +118,38 @@ object Thumbnails {
     }
 }
 
+// Decode a bounded detail image only for a sustained photo pinch. It never
+// enters the thumbnail cache or replaces the frame used for swipe readiness.
+internal fun detailSize(width:Int,height:Int):Pair<Int,Int> {
+    val factor=minOf(1.0,3072.0/max(width,height),kotlin.math.sqrt(6_000_000.0/(width.toDouble()*height)))
+    return max(1,(width*factor).toInt()) to max(1,(height*factor).toInt())
+}
+
 @Composable
-fun Preview(item: Media, modifier: Modifier, small: Boolean=false, active: Boolean=false,
+private fun zoomDetail(item:Media, original:Bitmap, resolver:ContentResolver):Bitmap? {
+    var detail by remember(item.id) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(item.id) {
+        delay(80)
+        detail=decodeSlots.withPermit {
+            withContext(Dispatchers.IO) {
+                try {
+                    if(item.uri.scheme=="file" && !verifyLocal(item,item.uri)) return@withContext null
+                    ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver,item.uri)) { decoder,info,_ ->
+                        val (w,h)=detailSize(info.size.width,info.size.height)
+                        if(max(w,h)<=max(original.width,original.height)) throw java.io.IOException("Preview already full size")
+                        decoder.setTargetSize(w,h)
+                    }
+                } catch(e:CancellationException) { throw e }
+                catch(_:Exception) { null }
+            }
+        }
+    }
+    return detail
+}
+
+@Composable
+internal fun Preview(item: Media, modifier: Modifier, small: Boolean=false, active: Boolean=false,
+    zoom:PinchZoom?=null,
     report: ((PreviewStatus) -> Unit)? = null) {
     val resolver=LocalContext.current.contentResolver
     key(item.id,small) {
@@ -156,11 +186,14 @@ fun Preview(item: Media, modifier: Modifier, small: Boolean=false, active: Boole
             SideEffect { report(status) }
         }
         Box(modifier.background(Color(0xFF080D0F)),contentAlignment=Alignment.Center) {
-            val frame=bitmap
+            val original=bitmap
+            if(zoom!=null && original!=null) SideEffect { zoom.aspect=original.width.toFloat()/original.height }
+            val frame=if(original!=null && !item.video && !item.gif && zoom?.enlarged==true)
+                zoomDetail(item,original,resolver) ?: original else original
             if(gif!=null && active) AndroidView(
                 factory={ImageView(it).apply {scaleType=ImageView.ScaleType.FIT_CENTER}},
-                update={it.setImageDrawable(gif); gif?.start()},modifier=Modifier.fillMaxSize()
-            ) else if(frame!=null) Image(frame.asImageBitmap(),item.name,Modifier.fillMaxSize(),
+                update={it.setImageDrawable(gif); gif?.start()},modifier=Modifier.fillMaxSize().zoomLayer(zoom)
+            ) else if(frame!=null) Image(frame.asImageBitmap(),item.name,Modifier.fillMaxSize().zoomLayer(zoom),
                 contentScale=if(small) ContentScale.Crop else ContentScale.Fit)
             else if(complete && item.video && !small) {
                 Text("No thumbnail",Modifier.padding(top=132.dp),color=Color.LightGray)
@@ -202,7 +235,7 @@ fun PlaybackSymbol(playing:Boolean) {
 // A TextureView keeps playback inside the moving, clipped card. It is created
 // only after a tap, and disposed on swipe, navigation or activity pause.
 @Composable
-fun Video(item: Media, modifier: Modifier, close: ()->Unit) {
+internal fun Video(item: Media, modifier: Modifier, zoom:PinchZoom?=null, close: ()->Unit) {
     val context=LocalContext.current
     val player=remember(item.id) { MediaPlayer() }
     var ready by remember { mutableStateOf(false) }
@@ -288,6 +321,8 @@ fun Video(item: Media, modifier: Modifier, close: ()->Unit) {
         }
     }
     Box(modifier.background(Color.Black),contentAlignment=Alignment.Center) {
+        if(zoom!=null) SideEffect { zoom.aspect=ratio.coerceIn(.05f,20f) }
+        Box(Modifier.matchParentSize().zoomLayer(zoom),contentAlignment=Alignment.Center) {
         AndroidView(factory={ctx -> TextureView(ctx).apply {
             surfaceTextureListener=object:TextureView.SurfaceTextureListener {
                 override fun onSurfaceTextureAvailable(texture: SurfaceTexture,w: Int,h: Int) {
@@ -308,6 +343,7 @@ fun Video(item: Media, modifier: Modifier, close: ()->Unit) {
                 override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
             }
         }},modifier=Modifier.aspectRatio(ratio.coerceIn(.05f,20f)))
+        }
         if(failed) Text("Unable to play this video",color=Color.White)
         else if(!ready) CircularProgressIndicator()
         if(ready) {
@@ -316,7 +352,7 @@ fun Video(item: Media, modifier: Modifier, close: ()->Unit) {
                 interactionSource=remember { MutableInteractionSource() },indication=null,
                 role=Role.Button,onClickLabel=action,onClick={togglePlayback()}
             ).semantics { contentDescription=action },contentAlignment=Alignment.Center) {
-                if(showSymbol || !playing) PlaybackSymbol(playing)
+                if((showSymbol || !playing) && zoom?.holding!=true) PlaybackSymbol(playing)
             }
         }
         TextButton(onClick=close,modifier=Modifier.align(Alignment.TopEnd).padding(10.dp)

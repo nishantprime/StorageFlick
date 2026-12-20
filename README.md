@@ -7,11 +7,11 @@
 <p align="center">Go through your photos and videos one at a time and decide what to keep.</p>
 
 <p align="center">
-  <a href="https://github.com/nishantprime/StorageFlick/releases/download/v0.12.1/StorageFlick-0.12.1.apk"><img src="docs/download.svg" width="236" alt="Download Android APK"></a>
+  <a href="https://github.com/nishantprime/StorageFlick/releases/download/v0.13.0/StorageFlick-0.13.0.apk"><img src="docs/download.svg" width="236" alt="Download Android APK"></a>
   <br>
-  <sub>Android 11 or newer · v0.12.1 · 19.9 MB</sub>
+  <sub>Android 11 or newer · v0.13.0 · 19.9 MB</sub>
   <br>
-  <a href="https://github.com/nishantprime/StorageFlick/releases/tag/v0.12.1">Release notes</a> · <a href="https://github.com/nishantprime/StorageFlick/releases/download/v0.12.1/StorageFlick-0.12.1.apk.sha256">SHA-256 checksum</a>
+  <a href="https://github.com/nishantprime/StorageFlick/releases/tag/v0.13.0">Release notes</a> · <a href="https://github.com/nishantprime/StorageFlick/releases/download/v0.13.0/StorageFlick-0.13.0.apk.sha256">SHA-256 checksum</a>
 </p>
 
 <p align="center">
@@ -31,6 +31,8 @@ Open the APK on your phone to install it. You can practice with sample cards bef
 | ← Left | Add the file to the Bin for review. |
 | ↑ Up | Keep the file and hide it from future reviews. |
 | → Right | Skip the file for 48 hours. |
+
+Pinch a photo or a playing video to zoom in up to **5×**. Drag to look around, then lift your fingers to see the full frame again. This works in the deck and in Bin previews.
 
 You can also use the buttons below each photo or video. To focus on a specific folder or start with the largest files, open **Filters**.
 

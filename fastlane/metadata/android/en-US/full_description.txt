@@ -2,7 +2,7 @@ Clean up your camera roll without uploading it. No account, ads or analytics. St
 
 Set a storage goal from 500 MB to 5 GB. Review large files first and see how much is queued in the Bin. Reaching the goal never selects or deletes anything. Queued size is an estimate, and files still take up space until deleted.
 
-Start with the largest videos or focus on one folder. Swipe left to queue a file in the Bin, up to keep it or right to hide it for 48 hours. Preview photos, GIFs and videos, with playback up to 3×. Try the gestures on sample cards before granting access.
+Start with the largest videos or focus on one folder. Swipe left to queue a file in the Bin, up to keep it or right to hide it for 48 hours. Preview photos, GIFs and videos, with playback up to 3×. Pinch to zoom in up to 5× on photos and playing videos. Lift your fingers to return to the full view. Try the gestures on sample cards before granting access.
 
 Choose your gallery or grant read and write access to selected folders. Optional deep scan can find hidden media and requires Android's broad All Files Access permission. The media index and your choices stay on your device.
 

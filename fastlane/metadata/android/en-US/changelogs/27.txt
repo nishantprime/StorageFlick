@@ -1,0 +1,1 @@
+Pinch to zoom into a photo or playing video. Pan while holding and lift your fingers to return to the full view. Works in the deck and Bin previews.
