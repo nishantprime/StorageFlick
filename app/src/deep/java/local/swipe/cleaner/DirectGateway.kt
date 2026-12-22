@@ -52,5 +52,9 @@ internal fun removeDirect(context: Context, item: Media): Boolean {
     if (uri.scheme == "file") {
         return deepGranted() && removeCheckedFile(sharedRoot(),item)
     }
-    return Docs.deleteDocument(context.contentResolver, uri)
+    val resolver=context.contentResolver
+    if(!Docs.deleteDocument(resolver,uri)) return false
+    return try {
+        resolver.query(uri,arrayOf(Doc.COLUMN_DOCUMENT_ID),null,null,null)?.use { !it.moveToFirst() }==true
+    } catch(_:java.io.FileNotFoundException) { true }
 }

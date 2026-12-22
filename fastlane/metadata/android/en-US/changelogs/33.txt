@@ -1,0 +1,7 @@
+Changes since v0.13.0
+
+• Review PDFs, text files, audio, archives and APKs after a fresh folder or deep scan.
+• Preview PDF first pages, play audio and open documents in other apps.
+• Browse saved and Later choices without resetting them.
+• Check exact file sizes and available timestamps. Review warnings for repeated sizes and conflicting saved choices.
+• Open the GitHub repository or latest release from the menu.

@@ -6,6 +6,9 @@ import android.graphics.ImageDecoder
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.AnimatedImageDrawable
 import android.media.MediaPlayer
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.util.LruCache
 import android.util.Size
@@ -88,7 +91,8 @@ object Thumbnails {
     fun clear() = cache.evictAll()
     fun bytes() = cache.size()
     fun peek(item: Media, small: Boolean) = cache.get(item.id+":"+small)
-    suspend fun load(resolver: ContentResolver, item: Media, small: Boolean): Bitmap? {
+    suspend fun load(context: android.content.Context, item: Media, small: Boolean): Bitmap? {
+        val resolver=context.contentResolver
         val key=item.id+":"+small
         cache.get(key)?.let { return it }
         return decodeSlots.withPermit {
@@ -97,6 +101,8 @@ object Thumbnails {
             val result=withContext(Dispatchers.IO) {
                 try {
                     val edge=if(small) 320 else 1280
+                    if(item.textFile) return@withContext textPage(context,item,edge)
+                    if(item.pdf) return@withContext firstPage(context,item,edge)
                     if(item.video) return@withContext videoStill(resolver,item,edge)
                     if(item.uri.scheme=="file" && !verifyLocal(item,item.uri)) return@withContext null
                     if(small && item.sourceUri==null) resolver.loadThumbnail(item.uri,Size(edge,edge),null)
@@ -110,7 +116,7 @@ object Thumbnails {
             }
             currentCoroutineContext().ensureActive()
             if(result!=null) {
-                Performance.sample(if(small) "Grid thumbnail" else if(item.video) "Video still" else "Photo preview",nanos()-start)
+                Performance.sample(if(small) "Grid thumbnail" else if(item.video) "Video still" else if(item.document) "Document preview" else "Photo preview",nanos()-start)
                 cache.put(key,result)
             }
             result
@@ -127,6 +133,7 @@ internal fun detailSize(width:Int,height:Int):Pair<Int,Int> {
 
 @Composable
 private fun zoomDetail(item:Media, original:Bitmap, resolver:ContentResolver):Bitmap? {
+    val context=LocalContext.current
     var detail by remember(item.id) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(item.id) {
         delay(80)
@@ -134,6 +141,8 @@ private fun zoomDetail(item:Media, original:Bitmap, resolver:ContentResolver):Bi
             withContext(Dispatchers.IO) {
                 try {
                     if(item.uri.scheme=="file" && !verifyLocal(item,item.uri)) return@withContext null
+                    if(item.textFile) return@withContext textPage(context,item,2048)
+                    if(item.pdf) return@withContext firstPage(context,item,2048)
                     ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver,item.uri)) { decoder,info,_ ->
                         val (w,h)=detailSize(info.size.width,info.size.height)
                         if(max(w,h)<=max(original.width,original.height)) throw java.io.IOException("Preview already full size")
@@ -151,13 +160,23 @@ private fun zoomDetail(item:Media, original:Bitmap, resolver:ContentResolver):Bi
 internal fun Preview(item: Media, modifier: Modifier, small: Boolean=false, active: Boolean=false,
     zoom:PinchZoom?=null,
     report: ((PreviewStatus) -> Unit)? = null) {
-    val resolver=LocalContext.current.contentResolver
+    val context=LocalContext.current
+    val resolver=context.contentResolver
+    if(item.template) {
+        FileArtwork(item,modifier,small)
+        SideEffect { report?.invoke(PreviewStatus.READY) }
+        return
+    }
     key(item.id,small) {
         var bitmap by remember { mutableStateOf(Thumbnails.peek(item,small)) }
         var gif by remember { mutableStateOf<AnimatedImageDrawable?>(null) }
         var complete by remember { mutableStateOf(false) }
-        LaunchedEffect(item.id) {
-            if (bitmap==null) bitmap=Thumbnails.load(resolver,item,small)
+        var retry by remember { mutableIntStateOf(0) }
+        LaunchedEffect(item.id,retry) {
+            if(bitmap==null) bitmap=if(item.pdf) {
+                if(!active && !small) delay(140)
+                withTimeoutOrNull(10000L) { Thumbnails.load(context,item,small) }
+            } else Thumbnails.load(context,item,small)
             complete=true
         }
         if(active && item.gif) {
@@ -195,6 +214,8 @@ internal fun Preview(item: Media, modifier: Modifier, small: Boolean=false, acti
                 update={it.setImageDrawable(gif); gif?.start()},modifier=Modifier.fillMaxSize().zoomLayer(zoom)
             ) else if(frame!=null) Image(frame.asImageBitmap(),item.name,Modifier.fillMaxSize().zoomLayer(zoom),
                 contentScale=if(small) ContentScale.Crop else ContentScale.Fit)
+            else if(complete && item.pdf && !small) TextButton(onClick={complete=false;retry++}) { Text("Retry PDF preview") }
+            else if(complete && item.document) Text(if(small) item.formatLabel else "Preview unavailable",color=Color.White)
             else if(complete && item.video && !small) {
                 Text("No thumbnail",Modifier.padding(top=132.dp),color=Color.LightGray)
             }
@@ -235,7 +256,7 @@ fun PlaybackSymbol(playing:Boolean) {
 // A TextureView keeps playback inside the moving, clipped card. It is created
 // only after a tap, and disposed on swipe, navigation or activity pause.
 @Composable
-internal fun Video(item: Media, modifier: Modifier, zoom:PinchZoom?=null, close: ()->Unit) {
+internal fun Playback(item: Media, modifier: Modifier, zoom:PinchZoom?=null, close: ()->Unit) {
     val context=LocalContext.current
     val player=remember(item.id) { MediaPlayer() }
     var ready by remember { mutableStateOf(false) }
@@ -250,6 +271,23 @@ internal fun Video(item: Media, modifier: Modifier, zoom:PinchZoom?=null, close:
     var seeking by remember { mutableStateOf(false) }
     var ratio by remember { mutableFloatStateOf(item.width.coerceAtLeast(1).toFloat()/item.height.coerceAtLeast(1)) }
     var output by remember { mutableStateOf<Surface?>(null) }
+    val manager=remember(context) { requireNotNull(context.getSystemService(AudioManager::class.java)) }
+    var denied by remember { mutableStateOf(false) }
+    val focus=remember(player) {
+        if(!item.audio) null else AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setOnAudioFocusChangeListener { event ->
+                if(event<0 && playing) {
+                    wantsPlayback=false
+                    runCatching { player.pause() }
+                    playing=false
+                }
+            }.build()
+    }
+    fun releaseFocus() {
+        if(focus!=null) manager.abandonAudioFocusRequest(focus)
+    }
     fun applyRate(next:Float) {
         rate=next
         rateError=false
@@ -263,18 +301,23 @@ internal fun Video(item: Media, modifier: Modifier, zoom:PinchZoom?=null, close:
         }
     }
     fun startPlayback() {
-        if(!ready || output==null || failed || !wantsPlayback || playing) return
+        if(!ready || (!item.audio && output==null) || failed || !wantsPlayback || playing) return
+        if(focus!=null) {
+            denied=manager.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            if(denied) { wantsPlayback=false; return }
+        }
         try {
             if(position>=total) { player.seekTo(0); position=0f }
             player.start()
             playing=true
             applyRate(rate)
-        } catch(_:RuntimeException) { failed=true; ready=false; playing=false }
+        } catch(_:RuntimeException) { releaseFocus(); failed=true; ready=false; playing=false }
     }
     fun togglePlayback() {
         if(!ready || failed || seeking) return
         wantsPlayback=!playing
         if(playing) {
+            releaseFocus()
             runCatching { player.pause() }.onFailure { failed=true; ready=false }
             playing=false
         } else startPlayback()
@@ -284,8 +327,8 @@ internal fun Video(item: Media, modifier: Modifier, zoom:PinchZoom?=null, close:
         if(playing) { delay(850); showSymbol=false }
     }
     DisposableEffect(player) {
-        player.setOnErrorListener { _,_,_ -> failed=true; playing=false; ready=false; true }
-        player.setOnCompletionListener { wantsPlayback=false; playing=false; position=total.toFloat() }
+        player.setOnErrorListener { _,_,_ -> releaseFocus(); failed=true; playing=false; ready=false; true }
+        player.setOnCompletionListener { releaseFocus(); wantsPlayback=false; playing=false; position=total.toFloat() }
         player.setOnPreparedListener {
             if(it.videoHeight>0 && it.videoWidth>0) ratio=it.videoWidth.toFloat()/it.videoHeight
             total=it.duration.toLong().coerceAtLeast(1L)
@@ -293,6 +336,8 @@ internal fun Video(item: Media, modifier: Modifier, zoom:PinchZoom?=null, close:
             startPlayback()
         }
         onDispose {
+            playing=false
+            releaseFocus()
             player.setOnPreparedListener(null)
             player.setOnCompletionListener(null)
             player.setOnErrorListener(null)
@@ -305,7 +350,8 @@ internal fun Video(item: Media, modifier: Modifier, zoom:PinchZoom?=null, close:
         var descriptor: android.content.res.AssetFileDescriptor? = null
         try {
             withContext(Dispatchers.IO) {
-                if(item.uri.scheme=="file") check(verifyLocal(item,item.uri))
+                if(item.audio) check(inspectDirect(context,item)!=null)
+                else if(item.uri.scheme=="file") check(verifyLocal(item,item.uri))
                 descriptor=context.contentResolver.openAssetFileDescriptor(item.uri,"r")
             }
             player.setDataSource(requireNotNull(descriptor))
@@ -316,11 +362,17 @@ internal fun Video(item: Media, modifier: Modifier, zoom:PinchZoom?=null, close:
     }
     LaunchedEffect(playing) {
         while(playing) {
-            if(!seeking) position=player.currentPosition.toFloat()
+            if(!seeking) position=runCatching { player.currentPosition.toFloat() }.getOrDefault(position)
             delay(200)
         }
     }
     Box(modifier.background(Color.Black),contentAlignment=Alignment.Center) {
+        if(item.audio) {
+            FileArtwork(item,Modifier.matchParentSize())
+            Text(item.name,Modifier.align(Alignment.TopStart).padding(start=18.dp,top=24.dp,end=92.dp),
+                color=Color.White,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if(denied) Text("Audio busy · Tap to retry",Modifier.padding(top=132.dp),color=Color.White)
+        } else {
         if(zoom!=null) SideEffect { zoom.aspect=ratio.coerceIn(.05f,20f) }
         Box(Modifier.matchParentSize().zoomLayer(zoom),contentAlignment=Alignment.Center) {
         AndroidView(factory={ctx -> TextureView(ctx).apply {
@@ -344,15 +396,18 @@ internal fun Video(item: Media, modifier: Modifier, zoom:PinchZoom?=null, close:
             }
         }},modifier=Modifier.aspectRatio(ratio.coerceIn(.05f,20f)))
         }
-        if(failed) Text("Unable to play this video",color=Color.White)
+        }
+        if(failed) Text(if(item.audio) "Unable to play this audio" else "Unable to play this video",
+            Modifier.background(Color.Black.copy(.8f),CircleShape).padding(12.dp),color=Color.White)
         else if(!ready) CircularProgressIndicator()
         if(ready) {
-            val action=if(playing) "Pause video" else if(position>=total) "Replay video" else "Resume video"
+            val type=if(item.audio) "audio" else "video"
+            val action=if(playing) "Pause $type" else if(position>=total) "Replay $type" else "Resume $type"
             Box(Modifier.matchParentSize().clickable(
                 interactionSource=remember { MutableInteractionSource() },indication=null,
                 role=Role.Button,onClickLabel=action,onClick={togglePlayback()}
             ).semantics { contentDescription=action },contentAlignment=Alignment.Center) {
-                if((showSymbol || !playing) && zoom?.holding!=true) PlaybackSymbol(playing)
+                if(item.audio || ((showSymbol || !playing) && zoom?.holding!=true)) PlaybackSymbol(playing)
             }
         }
         TextButton(onClick=close,modifier=Modifier.align(Alignment.TopEnd).padding(10.dp)
@@ -369,7 +424,11 @@ internal fun Video(item: Media, modifier: Modifier, zoom:PinchZoom?=null, close:
                 }
             }
             Slider(value=position.coerceIn(0f,total.toFloat()),onValueChange={seeking=true;position=it},
-                onValueChangeFinished={player.seekTo(position.toLong(),MediaPlayer.SEEK_CLOSEST);seeking=false},
+                onValueChangeFinished={
+                    runCatching { player.seekTo(position.toLong(),MediaPlayer.SEEK_CLOSEST) }
+                        .onFailure { releaseFocus(); failed=true; ready=false; playing=false }
+                    seeking=false
+                },
                 valueRange=0f..total.toFloat())
         }
     }

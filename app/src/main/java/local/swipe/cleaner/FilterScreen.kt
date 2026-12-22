@@ -39,7 +39,7 @@ fun FilterScreen(initial: Filters, close: ()->Unit) {
     var picking by remember { mutableStateOf(false) }
     val scroll=rememberScrollState()
     if(picking) {
-        FolderPicker(draft.paths,{ picking=false }) { paths ->
+        FolderPicker(draft.paths,draft.kind.scanType,{ picking=false }) { paths ->
             draft=draft.copy(paths=paths)
             picking=false
         }
@@ -71,14 +71,23 @@ fun FilterScreen(initial: Filters, close: ()->Unit) {
                 }
             }
             Text("Dates use gallery additions or file modifications for scanned folders.",fontSize=12.sp,color=quiet)
-            Heading("Media type")
-            for(pair in MediaKind.entries.chunked(2)) {
+            Heading("File type")
+            val scanned=BuildConfig.DEEP_SCAN && androidx.compose.ui.platform.LocalContext.current.browseMode() in listOf(Mode.DEEP,Mode.FOLDERS)
+            val kinds=MediaKind.entries.filter { scanned || it.scanType==null }
+            for(pair in kinds.chunked(2)) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     for(kind in pair) Option(kind.title,draft.kind==kind,Modifier.weight(1f)) {
-                        draft=draft.copy(kind=kind)
+                        val switch=kind.scanType!=draft.kind.scanType
+                        draft=draft.copy(kind=kind,paths=if(switch) emptySet() else draft.paths)
                     }
                 }
             }
+            if(draft.kind==MediaKind.PDFS) Text("Scan in Storage access to find PDFs. Tap Open PDF to read the full document in another app.",fontSize=12.sp,color=quiet)
+            else if(draft.kind==MediaKind.TEXT) Text("Scan in Storage access for TXT, CSV and Markdown files. Open the full file in another app.",fontSize=12.sp,color=quiet)
+            else if(draft.kind==MediaKind.AUDIO) Text("Play MP3, WAV, FLAC and M4A files here.",fontSize=12.sp,color=quiet)
+            else if(draft.kind==MediaKind.ARCHIVES) Text("Open archives in another app to see their contents.",fontSize=12.sp,color=quiet)
+            else if(draft.kind==MediaKind.APKS) Text("Review Android installer files. Removing an APK leaves installed apps in place.",fontSize=12.sp,color=quiet)
+            else if(!scanned && BuildConfig.DEEP_SCAN) Text("For more file types, choose Selected folders or Deep scan in Storage access.",fontSize=12.sp,color=quiet)
             if(draft.kind==MediaKind.GIFS) {
                 var summary by remember(draft) { mutableStateOf<String?>(null) }
                 LaunchedEffect(draft) {
@@ -138,7 +147,7 @@ fun FilterScreen(initial: Filters, close: ()->Unit) {
 }
 
 @Composable
-private fun FolderPicker(initial: Set<String>, cancel: ()->Unit, done: (Set<String>)->Unit) {
+private fun FolderPicker(initial: Set<String>, scanType:Int?, cancel: ()->Unit, done: (Set<String>)->Unit) {
     var paths by remember { mutableStateOf(initial) }
     var search by remember { mutableStateOf("") }
     var folders by remember { mutableStateOf<List<Folder>?>(null) }
@@ -149,7 +158,7 @@ private fun FolderPicker(initial: Set<String>, cancel: ()->Unit, done: (Set<Stri
     val session by GalleryStore.session.collectAsState()
     LaunchedEffect(attempt,session.revision) {
         failure=false
-        try { folders=GalleryStore.folders() }
+        try { folders=GalleryStore.folders(scanType) }
         catch(e: CancellationException) { throw e }
         catch(_: Exception) { failure=true }
     }

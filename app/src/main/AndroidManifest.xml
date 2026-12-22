@@ -10,6 +10,9 @@
         android:label="@string/app_name"
         android:icon="@mipmap/ic_storageflick"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <service android:name=".PdfPreviewService" android:exported="false" android:isolatedProcess="true"/>
+        <provider android:name=".DocumentViewProvider" android:authorities="${applicationId}.documents"
+            android:exported="false" android:grantUriPermissions="true"/>
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

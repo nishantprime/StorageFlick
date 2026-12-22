@@ -171,17 +171,22 @@ class GalleryIndex(private val context: Application,private val library: Library
         val dedup=if(merged) """AND NOT EXISTS
             (SELECT 1 FROM media m WHERE m.relative_path=e.relative_path AND m.filename=e.filename)""" else ""
         return """(SELECT -e.rowid AS _id,e.bytes AS _size,e.modified/1000 AS date_added,
-            CASE WHEN e.mime LIKE 'video/%' THEN 3 ELSE 1 END AS media_type,
+            CASE WHEN e.mime LIKE 'video/%' THEN 3 WHEN e.mime='$PDF_MIME' THEN 6 WHEN e.mime LIKE 'text/%' THEN 7
+                 WHEN e.mime LIKE 'audio/%' THEN 2 WHEN e.mime='$APK_MIME' THEN 9
+                 WHEN e.mime LIKE 'image/%' THEN 1 ELSE 8 END AS media_type,
             e.mime AS mime_type,e.relative_path,e.filename,e.identity_key,e.uri,e.modified
             FROM extras e WHERE e.root IN ($grants)
             AND e.rowid=(SELECT MIN(z.rowid) FROM extras z WHERE z.path=e.path AND z.root IN ($grants))
             $dedup)"""
     }
 
-    private fun extraRows(roots:List<String>, ids:List<String>):List<Media> {
+    private fun extraRows(roots:List<String>, ids:List<String>,includeAliases:Boolean):List<Media> {
         if(roots.isEmpty() || ids.isEmpty()) return emptyList()
         val out=ArrayList<Media>()
-        val table=extraTable(roots,ready())
+        val table=if(includeAliases) {
+            val grants=roots.joinToString(",") { android.database.DatabaseUtils.sqlEscapeString(it) }
+            "(SELECT -rowid,bytes,modified/1000,CASE WHEN mime LIKE 'video/%' THEN 3 ELSE 1 END,mime,relative_path,filename,identity_key,uri,modified FROM extras WHERE root IN ($grants))"
+        } else extraTable(roots,ready())
         for(chunk in ids.chunked(200)) {
             val sql="SELECT * FROM $table WHERE identity_key IN ("+chunk.joinToString(","){"?"}+")"
             readableDatabase.rawQuery(sql,chunk.toTypedArray()).use { c ->
@@ -197,20 +202,40 @@ class GalleryIndex(private val context: Application,private val library: Library
         return out
     }
 
-    suspend fun resolve(version:String,ids:Collection<String>):List<Media> {
+    suspend fun resolve(version:String,ids:Collection<String>,includeAliases:Boolean=false):List<Media> {
         val (external,standard)=ids.partition { it.startsWith("x:") }
         val rows=if(standard.isEmpty() || !context.galleryEnabled()) emptyList() else library.resolve(version,standard)
-        return if(external.isEmpty()) rows else rows+extraRows(trees.active(),external)
+        return if(external.isEmpty()) rows else rows+extraRows(trees.active(),external,includeAliases)
     }
 
-    fun folders(): List<Folder>? {
+    // Recover older decisions from locally indexed paths, including inactive sources.
+    fun knownGuards(ids:Set<String>):Map<String,String> = buildMap {
+        for(chunk in ids.chunked(300)) {
+            val args=chunk.toTypedArray()
+            val keys=args.joinToString(",") { "?" }
+            for(table in listOf("media","extras")) {
+                val column=if(table=="media") "_id" else "identity_key"
+                val lookup=if(table=="media") args.map { it.substringBefore(':') }.toTypedArray() else args
+                val sql="SELECT identity_key,relative_path,filename FROM $table WHERE $column IN ($keys)"
+                readableDatabase.rawQuery(sql,lookup).use { c ->
+                    while(c.moveToNext()) if(c.getString(0) in ids) put(c.getString(0),pathGuard(c.getString(1).orEmpty()+c.getString(2)))
+                }
+            }
+        }
+    }
+
+    fun folders(scanType:Int?=null): List<Folder>? {
         val roots=trees.active()
-        if(!ready() && !treeOnly()) return null
-        val sql=if(treeOnly()) "SELECT relative_path,COUNT(*),SUM(_size) FROM ${extraTable(roots,false)} GROUP BY relative_path ORDER BY SUM(_size) DESC"
+        if(scanType==null && !ready() && !treeOnly()) return null
+        if(scanType!=null && roots.isEmpty()) return emptyList()
+        val sql=if(scanType!=null || treeOnly()) {
+            val type=if(scanType!=null) "=$scanType" else "IN (1,3)"
+            "SELECT relative_path,COUNT(*),SUM(_size) FROM ${extraTable(roots,false)} WHERE media_type $type GROUP BY relative_path ORDER BY SUM(_size) DESC"
+        }
             else if(roots.isEmpty()) "SELECT path,files,bytes FROM stats ORDER BY bytes DESC,path"
             else """SELECT path,SUM(files),SUM(bytes) FROM (
                  SELECT path,files,bytes FROM stats UNION ALL
-                 SELECT relative_path,COUNT(*),SUM(_size) FROM ${extraTable(roots,true)} GROUP BY relative_path)
+                 SELECT relative_path,COUNT(*),SUM(_size) FROM ${extraTable(roots,true)} WHERE media_type IN (1,3) GROUP BY relative_path)
                  GROUP BY path ORDER BY SUM(bytes) DESC,path"""
         return readableDatabase.rawQuery(sql,null).use { c ->
             buildList { while(c.moveToNext()) add(Folder(c.getString(0),c.getInt(1),c.getLong(2))) }
@@ -244,8 +269,13 @@ class GalleryIndex(private val context: Application,private val library: Library
     }
 
     suspend fun page(version: String,after: PageAnchor?, excluded: Set<String>,target: Int,filters: Filters): Page? {
-        if(after?.indexed==false || (!ready() && !treeOnly())) return null
-        val table=combinedTable()
+        val scanType=filters.kind.scanType
+        if(after?.indexed==false || (scanType==null && !ready() && !treeOnly())) return null
+        val table=if(scanType!=null) {
+            val roots=trees.active()
+            if(roots.isEmpty()) return Page(emptyList(),null)
+            extraTable(roots,false)
+        } else combinedTable()
         val query=filters.pageAfter(after?.item,indexed=true)
         val rule=query.where.replace("_id > 0","_id <> 0")
         val job=currentCoroutineContext()
@@ -272,7 +302,7 @@ class GalleryIndex(private val context: Application,private val library: Library
                 }
             }
         }
-        if(!ready() && !treeOnly()) return null
+        if(scanType==null && !ready() && !treeOnly()) return null
         return Page(cards,if(cards.size==target) PageAnchor(cards.last(),0,true,version) else null)
     }
 }

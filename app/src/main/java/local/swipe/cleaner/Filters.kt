@@ -2,8 +2,9 @@ package local.swipe.cleaner
 
 val animationFolders=listOf("WhatsApp Animated Gifs","WhatsApp Business Animated Gifs")
 
-enum class MediaKind(val title: String) {
-    ALL("All"), PHOTOS("Photos"), VIDEOS("Videos"), GIFS("GIFs")
+enum class MediaKind(val title: String, val scanType:Int?=null) {
+    ALL("Photos & videos"), PHOTOS("Photos"), VIDEOS("Videos"), GIFS("GIFs"), PDFS("PDFs",6), TEXT("Text files",7),
+    AUDIO("Audio",2), ARCHIVES("Archives",8), APKS("APKs",9)
 }
 
 enum class Order(val title: String, val column: String, val descending: Boolean) {
@@ -37,8 +38,13 @@ data class Filters(
     fun accepts(media: Media): Boolean {
         if (media.bytes<minimumBytes || (paths.isNotEmpty() && media.path !in paths)) return false
         return when(kind) {
-            MediaKind.ALL -> true
-            MediaKind.PHOTOS -> !media.video && !media.gif
+            MediaKind.PDFS -> media.pdf
+            MediaKind.TEXT -> media.textFile
+            MediaKind.AUDIO -> media.audio
+            MediaKind.ARCHIVES -> media.archive
+            MediaKind.APKS -> media.apk
+            MediaKind.ALL -> !media.document && !media.template
+            MediaKind.PHOTOS -> !media.video && !media.gif && !media.document && !media.template
             MediaKind.VIDEOS -> media.video
             MediaKind.GIFS -> media.gif || media.animationClip
         }
@@ -49,7 +55,8 @@ data class Filters(
         val args=mutableListOf<String>()
         val filename=if(indexed) "filename" else "_display_name"
         when (kind) {
-            MediaKind.ALL -> Unit
+            MediaKind.ALL -> if(indexed) rules+="media_type IN (1,3)"
+            MediaKind.PDFS, MediaKind.TEXT, MediaKind.AUDIO, MediaKind.ARCHIVES, MediaKind.APKS -> rules+=if(indexed) "media_type=${kind.scanType}" else "_id < 0"
             MediaKind.PHOTOS -> rules+="media_type=1 AND (mime_type IS NULL OR mime_type NOT LIKE 'image/gif') AND ($filename IS NULL OR $filename NOT LIKE '%.gif')"
             MediaKind.VIDEOS -> rules+="media_type=3"
             MediaKind.GIFS -> {

@@ -12,10 +12,13 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.text.font.FontWeight.Companion.Bold
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 
+private const val REPOSITORY="https://github.com/nishantprime/StorageFlick"
 private val tile=RoundedCornerShape(22.dp)
 private val captions=listOf("Alpine light","Blue hour","Golden coast","Moonrise","After the rain","First light")
 
@@ -59,7 +62,7 @@ private fun Primary(text:String, action:()->Unit) {
 }
 
 @Composable
-private fun MenuRow(icon:Mark,title:String,detail:String,onClick:()->Unit) {
+private fun MenuRow(icon:Mark,title:String,detail:String,external:Boolean=false,onClick:()->Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick=onClick).padding(vertical=12.dp,horizontal=4.dp),
         verticalAlignment=Alignment.CenterVertically) {
         Box(Modifier.background(surface,CircleShape).padding(11.dp)) { Glyph(icon,highlight) }
@@ -67,7 +70,7 @@ private fun MenuRow(icon:Mark,title:String,detail:String,onClick:()->Unit) {
             Text(title,fontWeight=Bold,fontSize=17.sp)
             Text(detail,fontSize=13.sp,lineHeight=18.sp,color=quiet)
         }
-        Glyph(Mark.NEXT,quiet)
+        Glyph(if(external) Mark.EXTERNAL else Mark.NEXT,quiet)
     }
 }
 
@@ -159,6 +162,8 @@ internal fun Dashboard(state:Session,mode:Mode,go:(String)->Unit,tone:AppTone,se
             "${mode.title} · Sources, folders and permissions") {go("access")}
         HorizontalDivider()
         if(deck!=null) {
+            MenuRow(Mark.CHECK,"View saved · ${deck.kept}","Files you chose to keep") { go("kept") }
+            MenuRow(Mark.UNDO,"View Later · ${deck.later}","See when each file returns") { go("later") }
             MenuRow(Mark.BIN,"Review Bin · ${deck.bin.size} items · ${deck.bin.sumOf { it.bytes }.mb()}",
                 "${deck.kept} kept · ${deck.later} later · ${deck.unavailable} unavailable") {go("bin")}
             HorizontalDivider()
@@ -183,6 +188,31 @@ internal fun Dashboard(state:Session,mode:Mode,go:(String)->Unit,tone:AppTone,se
         }
         HorizontalDivider()
         TextButton(onClick={go("practice")}){Text("Practice gestures")}
-        Text("StorageFlick ${BuildConfig.VERSION_NAME} · Offline",fontSize=12.sp,color=quiet)
+        HorizontalDivider()
+        ProjectLinks()
+    }
+}
+
+@Composable
+private fun ProjectLinks() {
+    val handler=LocalUriHandler.current
+    var unavailable by remember { mutableStateOf<String?>(null) }
+    fun open(url:String) {
+        try { handler.openUri(url) }
+        catch(_:IllegalArgumentException) { unavailable=url }
+        catch(_:android.content.ActivityNotFoundException) { unavailable=url }
+        catch(_:SecurityException) { unavailable=url }
+    }
+    Label("StorageFlick · v${BuildConfig.VERSION_NAME} installed")
+    MenuRow(Mark.DECK,"GitHub repository","nishantprime/StorageFlick",external=true) {
+        open(REPOSITORY)
+    }
+    MenuRow(Mark.INFO,"Latest release","View release notes and download the APK",external=true) {
+        open("$REPOSITORY/releases/latest")
+    }
+    unavailable?.let { url ->
+        AlertDialog(onDismissRequest={unavailable=null},title={Text("Couldn’t open link")},
+            text={SelectionContainer { Text(url) }},
+            confirmButton={TextButton(onClick={unavailable=null}) { Text("Done") }})
     }
 }

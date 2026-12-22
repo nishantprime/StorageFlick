@@ -68,7 +68,13 @@ class MainActivity : ComponentActivity() {
     private val frameListener=android.view.Window.OnFrameMetricsAvailableListener { _, frame, _ ->
         if(Performance.swiping) Performance.sample("Swipe frame",frame.getMetric(android.view.FrameMetrics.TOTAL_DURATION))
     }
+    internal var openingDocument=false
+    override fun onStop() {
+        GalleryStore.clearStoppedFrame()
+        super.onStop()
+    }
     override fun onResume() {
+        openingDocument=false
         super.onResume()
         window.addOnFrameMetricsAvailableListener(frameListener,android.os.Handler(mainLooper))
         GalleryStore.resume(this)
@@ -76,7 +82,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         window.removeOnFrameMetricsAvailableListener(frameListener)
-        GalleryStore.pause()
+        GalleryStore.pause(keepFrame=openingDocument)
+        openingDocument=false
         super.onPause()
     }
 
@@ -145,8 +152,11 @@ class MainActivity : ComponentActivity() {
                                 Button(onClick={GalleryStore.resume(app)}) {Text("Refresh")}
                                 TextButton(onClick={page="access"}){Text("Storage access")}
                             }
+                            state.inactive -> Unit
                             state.access==null -> StorageAccess(mode,choose,go,pick,request,settings,asked)
                             deck==null -> CircularProgressIndicator()
+                            page=="kept" || page=="later" -> SavedFiles(deck,state.busy,
+                                if(page=="kept") Choice.KEEP else Choice.LATER) { go("dashboard") }
                             page=="bin" -> {
                                 BackHandler { back() }
                                 Bin(deck,state.busy,back) { items, approval ->
@@ -220,6 +230,7 @@ private fun Review(deck: Deck, state: Session, request: ()->Unit, dashboard:()->
                     }
                     if(deck.filters.restricted) {
                         Text(deck.filters.summary,color=quiet)
+                        if(!updating && deck.filters.kind.scanType!=null) Text("Scan again in Storage access to find new files.",color=quiet)
                         Row {
                             TextButton(enabled=enabled,onClick={filtering=true}) { Text("Edit filters") }
                             TextButton(enabled=enabled,onClick={GalleryStore.applyFilters(Filters(order=deck.filters.order))}) { Text("Clear filters") }
@@ -351,7 +362,7 @@ internal fun SwipeArea(cards: List<Media>, busy: Boolean, modifier: Modifier, de
                     if(!front || (!playing && !zoom.holding)) Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                         0f to Color.Black.copy(.45f),.25f to Color.Transparent,.7f to Color.Transparent,1f to Color.Black.copy(.78f))))
                     if (!front) return@cardContent
-                    if (playing) Video(item,Modifier.matchParentSize(),zoom) {playing=false}
+                    if (playing) Playback(item,Modifier.matchParentSize(),zoom) {playing=false}
                     else if(!zoom.holding) {
                         Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                             Box(Modifier.weight(1f).padding(end=6.dp)) { Pill(item.folder.ifBlank { "Storage" }) }
@@ -364,16 +375,22 @@ internal fun SwipeArea(cards: List<Media>, busy: Boolean, modifier: Modifier, de
                             }
                         }
                         Column(Modifier.align(Alignment.BottomStart).padding(horizontal=16.dp,vertical=if(compact) 6.dp else 16.dp)) {
+                            if(item.externalView) OpenDocument(item,!busy && !dragging && !settling)
                             Text(when {
                                 item.animationClip -> "WHATSAPP GIF   ·   MP4"
                                 item.video -> if(item.duration>0) "VIDEO   ·   "+durationText(item.duration) else "VIDEO"
+                                item.audio -> item.formatLabel+"   ·   AUDIO"
+                                item.archive -> item.formatLabel+"   ·   ARCHIVE"
+                                item.apk -> "ANDROID INSTALLER"
+                                item.textFile -> item.formatLabel+"   ·   PREVIEW"
                                 item.gif -> "GIF"
+                                item.pdf -> if(status==PreviewStatus.READY) "PDF   ·   PAGE 1" else "PDF"
                                 else -> "PHOTO" },letterSpacing=1.sp,fontSize=12.sp,color=highlight,fontWeight=Bold)
                             Text(item.name,fontSize=if(compact) 14.sp else 17.sp,fontWeight=Bold,maxLines=if(compact) 1 else 2,overflow=TextOverflow.Ellipsis)
                         }
-                        if(item.video) Box(Modifier.align(Alignment.Center).clip(CircleShape)
-                            .clickable(role=Role.Button,onClickLabel="Play video") {playing=true}
-                            .semantics { contentDescription="Play video" }) {
+                        if(item.playable) Box(Modifier.align(Alignment.Center).clip(CircleShape)
+                            .clickable(role=Role.Button,onClickLabel=item.playLabel) {playing=true}
+                            .semantics { contentDescription=item.playLabel }) {
                             PlaybackSymbol(false)
                         }
                     }
@@ -407,8 +424,12 @@ internal fun SwipeArea(cards: List<Media>, busy: Boolean, modifier: Modifier, de
         Text(when {
             illustration -> "Practice cards · No files accessed"
             slow -> "Saving your choice…"
+            status==PreviewStatus.UNAVAILABLE && item.document -> "Open the file to inspect it, or choose Later"
             status==PreviewStatus.UNAVAILABLE && item.video -> "No thumbnail · Play or swipe to review"
             status==PreviewStatus.UNAVAILABLE -> "Preview unavailable · Choose Later to skip"
+            item.apk -> "Removing an APK won’t uninstall the app"
+            item.archive -> "Open in another app to check the contents"
+            item.audio -> if(playing) "Tap to pause or resume" else "Tap play to listen"
             else -> "Pinch to zoom  ·  Later hides for 48h"
         },fontSize=12.sp,color=quiet)
     }
@@ -429,7 +450,7 @@ private fun Bin(deck: Deck, busy: Boolean, back: ()->Unit, submit: (List<Media>,
     val notice by GalleryStore.notice.collectAsState()
     val results by GalleryStore.results.collectAsState()
     if(results.isNotEmpty()) {
-        DirectResults(results) { GalleryStore.results.value=emptyList() }
+        DeletionResults(results) { GalleryStore.results.value=emptyList() }
         return
     }
     BackHandler(enabled=busy) {}
@@ -510,15 +531,30 @@ private fun Bin(deck: Deck, busy: Boolean, back: ()->Unit, submit: (List<Media>,
     }
 }
 @Composable
-private fun Details(item: Media, dismiss: ()->Unit) {
+internal fun Details(item: Media, dismiss: ()->Unit) {
+    val context=androidx.compose.ui.platform.LocalContext.current
+    val times by produceState<FileTimes?>(null,item.id) {
+        value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            readFileTimes(context.contentResolver,item)
+        }
+    }
     AlertDialog(onDismissRequest=dismiss,title={Text("File details")},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
             val date=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.LONG)
             val entries=mutableListOf("Name" to item.name,"Folder" to item.path.ifBlank {item.folder},
-                "Size" to "%,d bytes".format(item.bytes),"Format" to item.mime,
+                "Size" to detailBytes(item.bytes),"Format" to item.mime,
+                "Created" to (times?.let { info ->
+                    info.created?.let { date.format(java.util.Date(it)) } ?: "Unavailable"
+                } ?: "Checking…"),
                 "Resolution" to if(item.width>0 && item.height>0) "${item.width} × ${item.height}" else "Unknown",
                 "Taken" to if(item.taken>0) date.format(java.util.Date(item.taken)) else "Unknown",
-                (if(item.sourceUri==null) "Added" else "Modified") to if(item.added>0) date.format(java.util.Date(item.added*1000)) else "Unknown")
+                "Modified" to (times?.modified?.let { date.format(java.util.Date(it)) } ?: "Unavailable"))
+            if(item.galleryItem && item.added>0) entries.add("Added to gallery" to date.format(java.util.Date(item.added*1000)))
+            if(item.taken<=0) times?.taken?.let { time ->
+                entries.removeAll { it.first=="Taken" }
+                entries.add("Taken" to time)
+            }
+            if(item.document || item.template) entries.removeAll { it.first=="Resolution" || it.first=="Taken" }
             if(item.video && item.duration>0) entries.add("Duration" to durationText(item.duration))
             for ((label,value) in entries) {
                 Text(label,color=highlight,fontWeight=Bold,fontSize=12.sp)

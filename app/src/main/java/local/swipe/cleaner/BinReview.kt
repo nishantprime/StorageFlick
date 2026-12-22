@@ -24,29 +24,33 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 
 @Composable
-internal fun BinViewer(item: Media, busy: Boolean, checked: Boolean, close: () -> Unit) {
+internal fun BinViewer(item: Media, busy: Boolean, checked: Boolean?, close: () -> Unit) {
     var playing by remember(item.id) { mutableStateOf(false) }
+    var details by remember(item.id) { mutableStateOf(false) }
+    if(details) Details(item) { details=false }
     val zoom=remember(item.id) { PinchZoom() }
     BackHandler { if (playing) playing=false else close() }
     Column(Modifier.fillMaxSize().padding(12.dp)) {
         ScreenBar("Preview",close) {
-            Checkbox(checked, { GalleryStore.update { it.toggle(item.id) } }, enabled=!busy,
+            IconButton(onClick={details=true},modifier=Modifier.semantics { contentDescription="File details" }) { Glyph(Mark.INFO) }
+            if(checked!=null) Checkbox(checked, { GalleryStore.update { it.toggle(item.id) } }, enabled=!busy,
                 modifier=Modifier.semantics { contentDescription="Select file" })
         }
         Box(Modifier.weight(1f).fillMaxWidth().clip(androidx.compose.ui.graphics.RectangleShape).pinch(zoom),
             contentAlignment=Alignment.Center) {
-            if (playing) Video(item, Modifier.matchParentSize(),zoom) { playing=false }
+            if (playing) Playback(item, Modifier.matchParentSize(),zoom) { playing=false }
             else {
                 Preview(item, Modifier.matchParentSize(), active=true,zoom=zoom)
-                if (item.video && !zoom.holding) Box(Modifier.clickable(onClickLabel="Play video") { playing=true }) {
+                if (item.playable && !zoom.holding) Box(Modifier.clickable(onClickLabel=item.playLabel) { playing=true }) {
                     PlaybackSymbol(false)
                 }
             }
         }
+        if(item.externalView) OpenDocument(item,!busy)
         Text(item.name,Modifier.padding(start=8.dp,top=8.dp),maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=Bold)
-        Text(item.path.ifBlank { item.folder } + " · " + item.bytes.mb(), Modifier.padding(8.dp),
+        Text(item.path.ifBlank { item.folder } + " · " + "%,d bytes".format(item.bytes), Modifier.padding(8.dp),
             maxLines=2, overflow=TextOverflow.Ellipsis, color=quiet)
-        Button(onClick={ GalleryStore.update { it.restore(item.id) }; close() },
+        if(checked!=null) Button(onClick={ GalleryStore.update { it.restore(item.id) }; close() },
             modifier=Modifier.fillMaxWidth(), enabled=!busy) { Text("Return to deck") }
     }
 }
@@ -68,6 +72,7 @@ internal fun SelectionReview(files: List<Media>, listState:LazyListState, busy: 
     var error by remember(files) { mutableStateOf<String?>(null) }
     var finalStep by remember(files) { mutableStateOf(false) }
     val size = files.sumOf { it.bytes }
+    val sizeWarning=remember(files) { repeatedSize(files) }
     val count = if (files.size == 1) "1 file" else "%,d files".format(files.size)
     val total = "$count · ${size.mb()}"
     val warning = Color(0xFFFFAB9F)
@@ -80,6 +85,7 @@ internal fun SelectionReview(files: List<Media>, listState:LazyListState, busy: 
             Text("%,d bytes".format(size),color=quiet,fontSize=12.sp)
         }
         HorizontalDivider()
+        sizeWarning?.let { Text(it,color=warning,fontSize=13.sp,modifier=Modifier.padding(vertical=8.dp)) }
         LazyColumn(Modifier.weight(1f),state=listState) {
             items(ordered, key={it.id}) { item ->
                 val reason=problems[item.id]
@@ -98,7 +104,7 @@ internal fun SelectionReview(files: List<Media>, listState:LazyListState, busy: 
                             else -> "Selected folder"
                         }, color=highlight, fontSize=12.sp)
                     }
-                    Text(item.bytes.mb(), fontSize=12.sp)
+                    Text("%,d B".format(item.bytes), fontSize=12.sp)
                 }
             }
         }
@@ -171,17 +177,21 @@ internal fun SelectionReview(files: List<Media>, listState:LazyListState, busy: 
 }
 
 @Composable
-internal fun DirectResults(results:List<FileResult>, close:()->Unit) {
+internal fun DeletionResults(results:List<FileResult>, close:()->Unit) {
     BackHandler(onBack=close)
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Deletion results", fontWeight=Bold, fontSize=24.sp)
+        Text("StorageFlick report", fontWeight=Bold, fontSize=24.sp)
+        val gallery=results.firstOrNull()?.item?.galleryItem==true
+        Text(if(gallery) "Checked against Android’s gallery after the request. Missing entries don’t prove data was erased."
+            else "StorageFlick checked each selected location after requesting deletion.",color=quiet)
         Text(Outcome.entries.joinToString(" · ") { kind ->
             "${results.count { it.outcome==kind }} ${kind.name.lowercase()}"
         }, color=highlight)
         LazyColumn(Modifier.weight(1f)) {
             items(results,key={it.item.id}) { result ->
                 Text(result.item.relative,Modifier.padding(top=12.dp))
-                Text(result.outcome.label,color=quiet)
+                Text(if(gallery && result.outcome==Outcome.REMOVED) "No longer listed in Gallery" else result.outcome.label,color=quiet)
+                Text("%,d bytes".format(result.item.bytes),fontSize=12.sp,color=quiet)
             }
         }
         Button(onClick=close,modifier=Modifier.fillMaxWidth()) { Text("Back to Bin") }

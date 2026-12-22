@@ -28,6 +28,15 @@ fun overlappingFolder(next:ScanRoot, existing:List<ScanRoot>)=existing.firstOrNu
 }
 
 fun mediaType(name: String): String? = when(val ext=name.substringAfterLast('.',"").lowercase()) {
+    "mp3" -> "audio/mpeg"
+    "wav" -> "audio/wav"
+    "flac" -> "audio/flac"
+    "m4a" -> "audio/mp4"
+    "apk" -> APK_MIME
+    "pdf" -> PDF_MIME
+    "txt" -> "text/plain"
+    "csv" -> "text/csv"
+    "md" -> "text/markdown"
     "jpg","jpeg" -> "image/jpeg"
     "png","gif","webp","heic","heif","avif","bmp" -> "image/$ext"
     "mp4","webm" -> "video/$ext"
@@ -35,7 +44,7 @@ fun mediaType(name: String): String? = when(val ext=name.substringAfterLast('.',
     "mov" -> "video/quicktime"
     "3gp" -> "video/3gpp"
     "m4v" -> "video/mp4"
-    else -> null
+    else -> archiveTypes[ext]
 }
 
 data class Found(val relative: String,val uri: String,val directory: Boolean,val size: Long,val changed: Long)
@@ -254,6 +263,7 @@ class TreeScan(private val app:Context,private val index:GalleryIndex) {
         if(!safeRelative(item.relative) || (BuildConfig.DEEP_SCAN && directIssue(item)!=null)) return false
         val uri=item.sourceUri?.toUri() ?: return false
         if(uri.scheme=="file") return verifyLocal(item,uri)
+        if(descriptorStamp(resolver,item)==null) return false
         return try {
             resolver.query(uri,arrayOf(Doc.COLUMN_SIZE,Doc.COLUMN_LAST_MODIFIED,Doc.COLUMN_FLAGS),null,null,null)?.use {
                 it.moveToFirst() && it.getLong(0)==item.bytes && it.getLong(1)==item.modified &&

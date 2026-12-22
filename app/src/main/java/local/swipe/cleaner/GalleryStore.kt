@@ -7,16 +7,18 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.edit
+import androidx.core.database.sqlite.transaction
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal class Decisions(context: Context) : SQLiteOpenHelper(context,"gallery.db",null,2) {
+internal class Decisions(context: Context) : SQLiteOpenHelper(context,"gallery.db",null,3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE decisions(identity TEXT PRIMARY KEY, choice TEXT NOT NULL CHECK(choice IN ('BIN','KEEP')))")
         addSnoozes(db)
+        addGuards(db)
     }
     private fun addSnoozes(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE snoozes(identity TEXT PRIMARY KEY, until_ms INTEGER NOT NULL)")
@@ -24,11 +26,31 @@ internal class Decisions(context: Context) : SQLiteOpenHelper(context,"gallery.d
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if(oldVersion<2) addSnoozes(db)
+        if(oldVersion<3) addGuards(db)
+    }
+
+    private fun addGuards(db:SQLiteDatabase) {
+        db.execSQL("CREATE TABLE guards(identity TEXT PRIMARY KEY,path_hash TEXT NOT NULL)")
+    }
+
+    fun guards(protectedIds:Set<String>, index:GalleryIndex):Set<String> {
+        val stored=mutableMapOf<String,String>()
+        val database=writableDatabase
+        database.rawQuery("SELECT identity,path_hash FROM guards",null).use { c ->
+            while(c.moveToNext()) stored[c.getString(0)]=c.getString(1)
+        }
+        val missing=protectedIds-stored.keys
+        val recovered=index.knownGuards(missing)
+        if(recovered.isNotEmpty()) database.transaction {
+            for((id,key) in recovered) execSQL("INSERT OR IGNORE INTO guards VALUES (?,?)",arrayOf(id,key))
+        }
+        return (stored+recovered).filterKeys { it in protectedIds }.values.toSet()
     }
 
     fun readSnoozes(permanent:Map<String,Choice>, now:Long):Map<String,Long> {
         val database=writableDatabase
         database.execSQL("DELETE FROM snoozes WHERE until_ms<=?",arrayOf(now))
+        database.execSQL("DELETE FROM guards WHERE identity NOT IN (SELECT identity FROM decisions WHERE choice='KEEP' UNION SELECT identity FROM snoozes)")
         val saved=mutableMapOf<String,Long>()
         database.rawQuery("SELECT identity,until_ms FROM snoozes",null).use { c ->
             while(c.moveToNext()) saved[c.getString(0)]=c.getLong(1)
@@ -71,13 +93,15 @@ internal class Decisions(context: Context) : SQLiteOpenHelper(context,"gallery.d
         }
     }
 
-    // A single SQLite statement is atomic. Avoid diffing every past decision per swipe.
-    fun record(card: Media, next: Deck) {
+    // Save the decision and its cross-source protection together.
+    fun record(card: Media, next: Deck) = writableDatabase.transaction {
         val choice = next.decisions.getValue(card.id)
+        if(choice!=Choice.BIN) execSQL("INSERT OR REPLACE INTO guards VALUES (?,?)",
+            arrayOf(card.id,pathGuard(card.relative)))
         if(choice==Choice.LATER) {
             writableDatabase.execSQL("INSERT OR REPLACE INTO snoozes VALUES (?,?)",
                 arrayOf<Any>(card.id,next.snoozes.getValue(card.id)))
-            return
+            return@transaction
         }
         writableDatabase.execSQL("INSERT OR REPLACE INTO decisions VALUES (?,?)",
             arrayOf(card.id,choice.name))
@@ -86,13 +110,13 @@ internal class Decisions(context: Context) : SQLiteOpenHelper(context,"gallery.d
 
 data class Session(
     val deck: Deck? = null, val access: String? = null, val busy: Boolean = false,
-    val more: Boolean = false, val error: String? = null, val revision: Long = 0
+    val more: Boolean = false, val error: String? = null, val revision: Long = 0, val inactive:Boolean=false
 )
 
 private class Changed : Exception()
 
 object GalleryStore {
-    private val mutable = MutableStateFlow(Session())
+    private val mutable = MutableStateFlow(Session(inactive=true))
     val session = mutable.asStateFlow()
     private lateinit var app: android.app.Application
     private lateinit var db: Decisions
@@ -244,7 +268,7 @@ object GalleryStore {
         if(!paused && app.galleryEnabled()) syncIndex()
     }
 
-    fun pause() {
+    fun pause(keepFrame:Boolean=false) {
         if(extraJob?.isActive==true) stopScan()
         Performance.swiping=false
         foreground?.cancel()
@@ -253,8 +277,12 @@ object GalleryStore {
         if (observerRegistered) app.contentResolver.unregisterContentObserver(observer)
         observerRegistered=false
         after=null
-        mutable.value=Session()
+        mutable.value=if(keepFrame) mutable.value.copy(busy=true) else Session(inactive=true)
         Thumbnails.clear()
+    }
+
+    fun clearStoppedFrame() {
+        if(foreground==null) mutable.value=Session(inactive=true)
     }
 
     private fun serial(block: suspend () -> Unit) {
@@ -277,9 +305,10 @@ object GalleryStore {
         }
     }
 
-    suspend fun folders() = withContext(Dispatchers.IO) {
+    suspend fun folders(scanType:Int?=null) = withContext(Dispatchers.IO) {
         val start=nanos()
-        val cached=try { index.folders() } catch(_: Exception) { null }
+        val cached=try { index.folders(scanType) } catch(_: Exception) { null }
+        if(scanType!=null) return@withContext cached.orEmpty()
         (cached ?: if(app.galleryEnabled()) library.folders() else emptyList()).also { Performance.sample(if(cached==null) "Folder totals" else "Indexed folders",nanos()-start) }
     }
 
@@ -353,6 +382,10 @@ object GalleryStore {
             val permanent=db.read()
             val snoozes=db.readSnoozes(permanent,System.currentTimeMillis())
             val choices=permanent+snoozes.mapValues { Choice.LATER }
+            if(!guardsRestored) {
+                db.guards(choices.filterValues { it!=Choice.BIN }.keys,index)
+                guardsRestored=true
+            }
             val queryStart=nanos()
             val cached=try { index.page(version,null,choices.keys,10,filters) }
                 catch(e: CancellationException) { throw e } catch(_: Exception) { null }
@@ -415,12 +448,40 @@ object GalleryStore {
 
     fun update(change: (Deck)->Deck) = commit(null, null, change)
 
+    internal suspend fun savedItems(ids:List<String>)=withContext(Dispatchers.IO) {
+        index.resolve(version(),ids,includeAliases=true)
+    }
+
+    private var guardsRestored=false
+    private var reviewedStamps=emptyMap<String,FileStamp>()
+
+    private fun blocked(items:List<Media>):Map<String,String> {
+        val saved=db.read()
+        val protectedIds=saved.filterValues { it==Choice.KEEP }.keys +
+            db.readSnoozes(saved,System.currentTimeMillis()).keys
+        return selectionIssues(items,saved,db.guards(protectedIds,index))
+    }
+
+    private fun stamp(item:Media)=if(item.galleryItem) descriptorStamp(app.contentResolver,item)
+        else inspectDirect(app,item)
+
     fun checkPreview(deck: Deck, show: (Map<String,String>) -> Unit) = serial {
         val state = mutable.value
         if (state.deck?.checked != deck.checked || deck.checked.isEmpty()) throw Changed()
         mutable.value = state.copy(busy=true)
         val problems = withContext(Dispatchers.IO) {
-            reviewProblems(deck.checked,index.resolve(version(),deck.checked.map { it.id }).toSet())
+            val errors=reviewProblems(deck.checked,index.resolve(version(),deck.checked.map { it.id }).toSet()).toMutableMap()
+            errors.putAll(blocked(deck.checked))
+            val stamps=mutableMapOf<String,FileStamp>()
+            for(item in deck.checked) {
+                ensureActive()
+                if(item.id in errors) continue
+                val current=runCatching { stamp(item) }.getOrNull()
+                if(current==null) errors[item.id]="Cannot verify file identity or size"
+                else stamps[item.id]=current
+            }
+            reviewedStamps=stamps
+            errors
         }
         mutable.value = state
         show(problems)
@@ -440,7 +501,7 @@ object GalleryStore {
         mutable.value = state.copy(busy=true)
         try {
             val (plan,problems) = withContext(Dispatchers.IO) {
-                inspectBatch(items) { inspectDirect(app,it) }
+                inspectBatch(items) { item -> inspectDirect(app,item)?.takeIf { it==reviewedStamps[item.id] } }
             }
             show(plan,problems)
         } catch (e: CancellationException) { throw e }
@@ -464,7 +525,8 @@ object GalleryStore {
         try {
             withContext(Dispatchers.IO) {
                 val saved=db.read()
-                if (plan.items.any { saved[it.id] != Choice.BIN }) throw Changed()
+                if (plan.items.any { saved[it.id] != Choice.BIN || plan.stamps[it.id]!=reviewedStamps[it.id] } ||
+                    blocked(plan.items).isNotEmpty()) throw Changed()
                 val live=index.resolve(version(),plan.items.map { it.id }).toSet()
                 runDirect(plan, { if(it in live) inspectDirect(app,it) else null },
                     { removeDirect(app,it) }) { result ->
@@ -502,6 +564,10 @@ object GalleryStore {
                 val stamp = version()
                 val live = library.resolve(stamp, items.map { it.id })
                 if (!canSubmit(items, deck, db.read(), live) || version() != stamp) throw Changed()
+                if(blocked(items).isNotEmpty() || items.any { item ->
+                        val expected=reviewedStamps[item.id]
+                        expected==null || stamp(item)!=expected
+                    }) throw Changed()
                 deleteSender(app.contentResolver, items)
             }
             deletion = pending
@@ -543,10 +609,13 @@ object GalleryStore {
                 val present = library.presentRows(batch.items)
                 check(library.fullAccess() && library.version() == stamp)
                 val gone = verifiedGone(batch.items, batch.approved, present)
+                results.value=batch.items.map {
+                    FileResult(it,if(it.id in gone) Outcome.REMOVED else Outcome.FAILED)
+                }
                 db.forgetVerified(gone)
                 gone.size
             }
-            notice.value = "Removed $count of ${batch.items.size} from the gallery."
+            notice.value = "Android’s gallery no longer lists $count of ${batch.items.size} selected files."
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) {
             notice.value = "Couldn’t verify which files were deleted. Check your gallery before trying again."

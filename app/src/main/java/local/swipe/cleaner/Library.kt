@@ -52,6 +52,8 @@ class Library(private val context: android.app.Application) {
         " AND relative_path NOT LIKE '.Trash/%' AND relative_path NOT LIKE '%/.Trash/%'))" +
         " AND (_display_name IS NULL OR (_display_name NOT LIKE '.trashed-%' AND _display_name NOT LIKE '.pending-%'))"
 
+    fun verifiedSize(item:Media)=descriptorStamp(resolver,item)!=null
+
     fun fullAccess() = context.galleryEnabled() && context.accessLabel()=="Gallery"
 
     suspend fun visibleIds(): Set<Long> {
@@ -161,7 +163,7 @@ class Library(private val context: android.app.Application) {
         val rows = ids.map { it.substringBefore(':') }.distinct()
         for (chunk in rows.chunked(250)) {
             val filter = "_id IN ("+chunk.joinToString(",") { "?" }+")"
-            result += query(version,filter,chunk.toTypedArray(),chunk.size).filter { it.id in wanted }
+            result += query(version,filter,chunk.toTypedArray(),chunk.size).filter { it.id in wanted && verifiedSize(it) }
         }
         return result
     }
@@ -182,7 +184,7 @@ class Library(private val context: android.app.Application) {
             if (rows.isEmpty()) return Page(cards,null)
             for (item in rows) {
                 cursor=PageAnchor(item,(cursor?.consumed ?: 0)+1)
-                if (item.id !in excluded && filters.accepts(item)) cards += item
+                if (item.id !in excluded && filters.accepts(item) && verifiedSize(item)) cards += item
                 if (cards.size == target) return Page(cards,cursor)
             }
             check(cursor?.item != last?.item)

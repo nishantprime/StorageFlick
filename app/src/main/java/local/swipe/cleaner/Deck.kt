@@ -43,6 +43,17 @@ data class Media(
     val generation: Long, val modified: Long,
     val sourceUri: String?=null, val externalKey:String?=null
 ) {
+    val pdf get() = mime == PDF_MIME && sourceUri != null
+    val textFile get() = sourceUri != null && mime in textTypes
+    val audio get() = sourceUri!=null && mime.startsWith("audio/")
+    val archive get() = sourceUri!=null && mime in archiveTypes.values
+    val apk get() = sourceUri!=null && mime==APK_MIME
+    val template get() = audio || archive || apk
+    val document get() = pdf || textFile
+    val externalView get() = document || archive
+    val playable get() = video || audio
+    val playLabel get() = if(audio) "Play audio" else "Play video"
+    val formatLabel get() = name.substringAfterLast('.').uppercase()
     val id = externalKey ?: mediaKey(row,video,generation,modified,bytes,version)
     val gif get() = !video && (mime.equals("image/gif",true) || name.endsWith(".gif",true))
     val animationClip get() = video && (mime.equals("video/mp4",true) || name.endsWith(".mp4",true)) &&
