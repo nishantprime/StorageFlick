@@ -3,7 +3,15 @@ package local.swipe.cleaner
 import java.io.File
 import kotlinx.coroutines.*
 
-internal data class FileStamp(val device: Long, val inode: Long, val changed: Long)
+internal data class FileStamp(val device: Long, val inode: Long, val changed: Long, val links:Long=1L)
+
+internal const val LINKED_FILE="Multiple names point to this file (hard links). StorageFlick blocks deletion because removing one name may free no space."
+internal fun FileStamp?.reviewIssue():String? = when {
+    this==null || links<1L -> "Cannot verify file identity or size"
+    links>1L -> LINKED_FILE
+    else -> null
+}
+internal fun previewAllowed(reason:String?)=reason==null || reason==LINKED_FILE
 internal data class DirectPlan(val items: List<Media>, val stamps: Map<String, FileStamp>)
 internal enum class Outcome(val label: String) {
     REMOVED("Deleted"), SKIPPED("Skipped · changed or inaccessible"), FAILED("Failed or unverified")
@@ -48,6 +56,7 @@ internal suspend fun inspectBatch(items:List<Media>, inspect:(Media)->FileStamp?
             catch(_:Exception) { null }
         if(stamp==null) problems[item.id]=if(item.sourceUri?.startsWith("file:")==true)
             "File changed or write access unavailable" else "File changed or folder no longer allows deletion"
+        else if(stamp.reviewIssue()!=null) problems[item.id]=requireNotNull(stamp.reviewIssue())
         else stamps[item.id]=stamp
     }
     return (if(problems.isEmpty()) DirectPlan(items.toList(),stamps) else null) to problems
@@ -73,7 +82,7 @@ internal suspend fun runDirect(plan: DirectPlan, inspect: (Media) -> FileStamp?,
     for (item in plan.items) {
         currentCoroutineContext().ensureActive()
         val outcome = try {
-            if (inspect(item) != plan.stamps.getValue(item.id)) Outcome.SKIPPED
+            if (plan.stamps.getValue(item.id).links!=1L || inspect(item) != plan.stamps.getValue(item.id)) Outcome.SKIPPED
             else {
                 currentCoroutineContext().ensureActive()
                 if (remove(item)) Outcome.REMOVED else Outcome.FAILED

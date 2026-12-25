@@ -107,6 +107,7 @@ fun StorageAccess(mode:Mode, choose:(Mode)->Unit, go:(String)->Unit, pick:(ScanR
                     Text("Scanning · ${scan.files} files found")
                     TextButton(onClick=GalleryStore::stopScan) { Text("Pause scan") }
                 } else if(scan.failed) {
+                    ErrorToast(scan.message)
                     Text(scan.message,color=MaterialTheme.colorScheme.error)
                 } else if(scan.message!="No additional scan yet") Text(scan.message,color=highlight)
                 if(mode==Mode.FOLDERS || roots.isNotEmpty()) {

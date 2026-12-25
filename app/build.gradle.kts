@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.nishantprime.storageflick"
         minSdk = 30
         targetSdk = 36
-        versionCode = 33
-        versionName = "0.17.2"
+        versionCode = 37
+        versionName = "0.17.6"
     }
     flavorDimensions += "mode"
     productFlavors {

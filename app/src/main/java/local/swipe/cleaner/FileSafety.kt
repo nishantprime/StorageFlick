@@ -16,7 +16,7 @@ internal fun descriptorStamp(resolver:ContentResolver,item:Media):FileStamp? = t
     resolver.openFileDescriptor(item.uri,"r")?.use {
         val stat=Os.fstat(it.fileDescriptor)
         if(!OsConstants.S_ISREG(stat.st_mode) || !validLength(item.bytes,stat.st_size)) null
-        else FileStamp(stat.st_dev,stat.st_ino,stat.st_ctime)
+        else FileStamp(stat.st_dev,stat.st_ino,stat.st_ctime,stat.st_nlink)
     }
 } catch(_:Exception) { null }
 

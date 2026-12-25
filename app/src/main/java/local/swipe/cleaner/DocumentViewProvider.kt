@@ -46,11 +46,11 @@ class DocumentViewProvider:ContentProvider() {
         val identity=Binder.clearCallingIdentity()
         try {
             val app=requireNotNull(context)
-            val stamp=inspectDirect(app,item) ?: throw FileNotFoundException()
+            val stamp=inspectReadable(app,item) ?: throw FileNotFoundException()
             val input=app.contentResolver.openFileDescriptor(item.uri,"r") ?: throw FileNotFoundException()
             try {
                 val stat=Os.fstat(input.fileDescriptor)
-                if(FileStamp(stat.st_dev,stat.st_ino,stat.st_ctime)!=stamp || stat.st_size!=item.bytes)
+                if(FileStamp(stat.st_dev,stat.st_ino,stat.st_ctime,stat.st_nlink)!=stamp || stat.st_size!=item.bytes)
                     throw FileNotFoundException()
                 return input
             } catch(e:Exception) { input.close(); throw e }

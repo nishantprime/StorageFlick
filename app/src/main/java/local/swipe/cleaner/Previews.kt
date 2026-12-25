@@ -205,6 +205,7 @@ internal fun Preview(item: Media, modifier: Modifier, small: Boolean=false, acti
             SideEffect { report(status) }
         }
         Box(modifier.background(Color(0xFF080D0F)),contentAlignment=Alignment.Center) {
+            ErrorToast(if(active && !small && complete && bitmap==null && gif==null && !item.gif) "Preview unavailable" else null)
             val original=bitmap
             if(zoom!=null && original!=null) SideEffect { zoom.aspect=original.width.toFloat()/original.height }
             val frame=if(original!=null && !item.video && !item.gif && zoom?.enlarged==true)
@@ -273,6 +274,12 @@ internal fun Playback(item: Media, modifier: Modifier, zoom:PinchZoom?=null, clo
     var output by remember { mutableStateOf<Surface?>(null) }
     val manager=remember(context) { requireNotNull(context.getSystemService(AudioManager::class.java)) }
     var denied by remember { mutableStateOf(false) }
+    ErrorToast(when {
+        failed -> "Playback failed"
+        denied -> "Audio busy. Tap to retry."
+        rateError -> "Playback speed unavailable"
+        else -> null
+    })
     val focus=remember(player) {
         if(!item.audio) null else AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
@@ -350,7 +357,7 @@ internal fun Playback(item: Media, modifier: Modifier, zoom:PinchZoom?=null, clo
         var descriptor: android.content.res.AssetFileDescriptor? = null
         try {
             withContext(Dispatchers.IO) {
-                if(item.audio) check(inspectDirect(context,item)!=null)
+                if(item.audio) check(inspectReadable(context,item)!=null)
                 else if(item.uri.scheme=="file") check(verifyLocal(item,item.uri))
                 descriptor=context.contentResolver.openAssetFileDescriptor(item.uri,"r")
             }

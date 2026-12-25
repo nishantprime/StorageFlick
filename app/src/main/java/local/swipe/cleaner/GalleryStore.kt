@@ -463,7 +463,7 @@ object GalleryStore {
     }
 
     private fun stamp(item:Media)=if(item.galleryItem) descriptorStamp(app.contentResolver,item)
-        else inspectDirect(app,item)
+        else inspectReadable(app,item)
 
     fun checkPreview(deck: Deck, show: (Map<String,String>) -> Unit) = serial {
         val state = mutable.value
@@ -477,8 +477,9 @@ object GalleryStore {
                 ensureActive()
                 if(item.id in errors) continue
                 val current=runCatching { stamp(item) }.getOrNull()
-                if(current==null) errors[item.id]="Cannot verify file identity or size"
-                else stamps[item.id]=current
+                val issue=current.reviewIssue()
+                if(issue!=null) errors[item.id]=issue
+                else stamps[item.id]=requireNotNull(current)
             }
             reviewedStamps=stamps
             errors
@@ -566,7 +567,7 @@ object GalleryStore {
                 if (!canSubmit(items, deck, db.read(), live) || version() != stamp) throw Changed()
                 if(blocked(items).isNotEmpty() || items.any { item ->
                         val expected=reviewedStamps[item.id]
-                        expected==null || stamp(item)!=expected
+                        expected==null || expected.links!=1L || stamp(item)!=expected
                     }) throw Changed()
                 deleteSender(app.contentResolver, items)
             }

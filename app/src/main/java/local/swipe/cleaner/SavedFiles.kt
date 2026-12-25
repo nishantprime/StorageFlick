@@ -31,6 +31,7 @@ internal fun SavedFiles(deck:Deck,busy:Boolean,choice:Choice,close:()->Unit) {
     var loaded by remember(ids) { mutableStateOf(emptyList<Media>()) }
     var next by remember(ids) { mutableIntStateOf(0) }
     var failed by remember(ids) { mutableStateOf(false) }
+    ErrorToast(if(failed) "Couldn’t load files" else null)
     var retry by remember { mutableIntStateOf(0) }
     var focus by remember(ids) { mutableStateOf<Media?>(null) }
     LaunchedEffect(ids,offset,retry) {

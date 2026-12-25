@@ -5,11 +5,43 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DirectReviewTest {
+    @Test fun folderShortcutUsesOnlyTheParent() {
+        assertEquals("primary:DCIM/Camera",folderDocumentId("DCIM/Camera/"))
+        assertEquals("primary:My files/100% #1",folderDocumentId("My files/100% #1/"))
+        assertEquals("primary:",folderDocumentId(""))
+        for(path in listOf("/","../","DCIM//","Android/data/","Android/.Trash/","bad.mp4"))
+            assertNull(path,folderDocumentId(path))
+    }
     private val one = Media(-1,"one.jpg",12,"Camera","DCIM/","image/jpeg",false,
         0,0,0,0,1,"external",0,15,"file:///DCIM/one.jpg","x:one")
     private val two = one.copy(row=-2,name="two.jpg",externalKey="x:two",sourceUri="file:///DCIM/two.jpg")
     private val stamp=FileStamp(1,23,100)
     private val plan=DirectPlan(listOf(one,two),mapOf(one.id to stamp,two.id to stamp.copy(inode=24)))
+
+    @Test fun linkedVideoIsPreviewableButCannotBeApproved() = runBlocking {
+        val video=one.copy(name="sample.mp4",video=true,mime="video/mp4",bytes=590_003_080L)
+        val linked=stamp.copy(links=2)
+        assertEquals(LINKED_FILE,linked.reviewIssue())
+        assertTrue(previewAllowed(linked.reviewIssue()))
+        val (batch,issues)=inspectBatch(listOf(video,two)) { if(it==video) linked else stamp }
+        assertNull(batch)
+        assertEquals(mapOf(video.id to LINKED_FILE),issues)
+    }
+
+    @Test fun changedLinkCountSkipsRemoval() = runBlocking {
+        var called=false
+        val outcomes=mutableListOf<Outcome>()
+        runDirect(plan,{stamp.copy(links=2)},{called=true;true},{outcomes.add(it.outcome)})
+        assertFalse(called)
+        assertEquals(listOf(Outcome.SKIPPED,Outcome.SKIPPED),outcomes)
+    }
+
+    @Test fun unknownIdentityStillBlocksPreview() {
+        assertFalse(previewAllowed(null.reviewIssue()))
+        assertFalse(previewAllowed(stamp.copy(links=0).reviewIssue()))
+        assertFalse(previewAllowed("Moved, changed or no longer accessible"))
+        assertNull(stamp.reviewIssue())
+    }
 
     @Test fun samsungTrashDoesNotPoisonTheOtherSelections() {
         val trash=one.copy(path="Android/.Trash/com.sec.android.gallery3d/uuid/DCIM/")

@@ -70,6 +70,11 @@ internal fun SelectionReview(files: List<Media>, listState:LazyListState, busy: 
     }
     var plan by remember(files) { mutableStateOf<DirectPlan?>(null) }
     var error by remember(files) { mutableStateOf<String?>(null) }
+    ErrorToast(error ?: when {
+        LINKED_FILE in problems.values -> "This file has multiple names. Open its folder to manage it."
+        problems.isNotEmpty() -> "Some files can’t be deleted. See the reasons below."
+        else -> block
+    })
     var finalStep by remember(files) { mutableStateOf(false) }
     val size = files.sumOf { it.bytes }
     val sizeWarning=remember(files) { repeatedSize(files) }
@@ -89,9 +94,9 @@ internal fun SelectionReview(files: List<Media>, listState:LazyListState, busy: 
         LazyColumn(Modifier.weight(1f),state=listState) {
             items(ordered, key={it.id}) { item ->
                 val reason=problems[item.id]
-                Row(Modifier.fillMaxWidth().clickable(enabled=reason==null) { open(item) }.padding(vertical=8.dp),
+                Row(Modifier.fillMaxWidth().clickable(enabled=!busy && previewAllowed(reason)) { open(item) }.padding(vertical=8.dp),
                     verticalAlignment=Alignment.CenterVertically) {
-                    if(reason==null) Preview(item, Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)), small=true)
+                    if(previewAllowed(reason)) Preview(item, Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)), small=true)
                     else Box(Modifier.size(56.dp),contentAlignment=Alignment.Center) { Glyph(Mark.INFO,warning) }
                     Column(Modifier.weight(1f).padding(horizontal=10.dp)) {
                         Text(item.name)
@@ -106,10 +111,15 @@ internal fun SelectionReview(files: List<Media>, listState:LazyListState, busy: 
                     }
                     Text("%,d B".format(item.bytes), fontSize=12.sp)
                 }
+                if(reason==LINKED_FILE) {
+                    Text("To manage it yourself, open the folder and check the filename before deleting.",color=quiet,fontSize=13.sp)
+                    FolderActions(item,!busy)
+                    HorizontalDivider()
+                }
             }
         }
         if(problems.isNotEmpty()) {
-            Text("Unavailable files are listed first. Uncheck them to continue.",color=warning)
+            Text("Blocked files are listed first. Uncheck them to continue.",color=warning)
             Button(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={
                 GalleryStore.update { it.copy(selected=it.selected-problems.keys) }
                 back()

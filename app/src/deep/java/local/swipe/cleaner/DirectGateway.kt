@@ -11,11 +11,14 @@ import android.system.StructStat
 import java.io.File
 
 private fun StructStat.stamp(item: Media): FileStamp? {
-    if (!OsConstants.S_ISREG(st_mode) || st_size != item.bytes || st_nlink != 1L) return null
-    return FileStamp(st_dev, st_ino, st_ctime)
+    if (!OsConstants.S_ISREG(st_mode) || st_size != item.bytes || st_nlink < 1L) return null
+    return FileStamp(st_dev, st_ino, st_ctime, st_nlink)
 }
 
-internal fun inspectDirect(context: Context, item: Media): FileStamp? {
+internal fun inspectDirect(context: Context, item: Media): FileStamp? =
+    inspectReadable(context,item)?.takeIf { it.links==1L }
+
+internal fun inspectReadable(context: Context, item: Media): FileStamp? {
     if (directBlock(listOf(item)) != null) return null
     val uri = item.sourceUri!!.toUri()
     if (uri.scheme == "file") {

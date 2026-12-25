@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             StorageFlickTheme { tone,selectTone ->
                 val state by GalleryStore.session.collectAsState()
+                ErrorToast(state.error)
                 val deck = state.deck
                 val app=this@MainActivity
                 var mode by remember { mutableStateOf(app.browseMode()) }
@@ -448,6 +449,7 @@ private fun Bin(deck: Deck, busy: Boolean, back: ()->Unit, submit: (List<Media>,
     var problems by remember(deck.checked) { mutableStateOf(emptyMap<String,String>()) }
     var focused by remember { mutableStateOf<Media?>(null) }
     val notice by GalleryStore.notice.collectAsState()
+    ErrorToast(notice?.takeUnless { busy })
     val results by GalleryStore.results.collectAsState()
     if(results.isNotEmpty()) {
         DeletionResults(results) { GalleryStore.results.value=emptyList() }
@@ -541,25 +543,28 @@ internal fun Details(item: Media, dismiss: ()->Unit) {
     AlertDialog(onDismissRequest=dismiss,title={Text("File details")},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
             val date=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.LONG)
+            fun format(ms:Long)=date.format(java.util.Date(ms))
             val entries=mutableListOf("Name" to item.name,"Folder" to item.path.ifBlank {item.folder},
-                "Size" to detailBytes(item.bytes),"Format" to item.mime,
-                "Created" to (times?.let { info ->
-                    info.created?.let { date.format(java.util.Date(it)) } ?: "Unavailable"
-                } ?: "Checking…"),
-                "Resolution" to if(item.width>0 && item.height>0) "${item.width} × ${item.height}" else "Unknown",
-                "Taken" to if(item.taken>0) date.format(java.util.Date(item.taken)) else "Unknown",
-                "Modified" to (times?.modified?.let { date.format(java.util.Date(it)) } ?: "Unavailable"))
-            if(item.galleryItem && item.added>0) entries.add("Added to gallery" to date.format(java.util.Date(item.added*1000)))
-            if(item.taken<=0) times?.taken?.let { time ->
-                entries.removeAll { it.first=="Taken" }
-                entries.add("Taken" to time)
+                "Size" to detailBytes(item.bytes),"Format" to item.mime)
+            val info=times
+            if(info==null) entries.add("File times" to "Checking…")
+            else for((label,ms) in info.rows()) {
+                entries.add(label to (ms?.let(::format) ?: "Unavailable"))
             }
-            if(item.document || item.template) entries.removeAll { it.first=="Resolution" || it.first=="Taken" }
+            if(item.galleryItem) fileTimeMillis(item.added)?.let { entries.add("Added to gallery" to format(it)) }
+            if(!item.document && !item.template) {
+                val capture=item.taken.takeIf { it>0 }?.let(::format) ?: info?.taken
+                if(capture!=null) entries.add("Taken" to capture)
+                if(item.width>0 && item.height>0) entries.add("Resolution" to "${item.width} × ${item.height}")
+            }
             if(item.video && item.duration>0) entries.add("Duration" to durationText(item.duration))
             for ((label,value) in entries) {
                 Text(label,color=highlight,fontWeight=Bold,fontSize=12.sp)
                 Text(value,Modifier.padding(bottom=10.dp))
             }
+            if(info?.accessed!=null) Text("Android may delay access updates. Previews can also count as access.",
+                color=quiet,fontSize=12.sp)
+            FolderActions(item)
         }
     },confirmButton={TextButton(onClick=dismiss){Text("Done")}})
 }

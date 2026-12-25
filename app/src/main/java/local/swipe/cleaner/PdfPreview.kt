@@ -125,7 +125,7 @@ private var idle:Job?=null
 
 internal suspend fun firstPage(context:Context,item:Media,edge:Int):Bitmap? {
     require(edge in 1..2048)
-    if(!item.pdf || inspectDirect(context,item)==null) return null
+    if(!item.pdf || inspectReadable(context,item)==null) return null
     return pdfSlot.withPermit {
         idle?.cancel()
         val app=context.applicationContext

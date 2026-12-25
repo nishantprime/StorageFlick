@@ -1,0 +1,1 @@
+Open a file’s folder or copy its name or path from Details. See last access and metadata change times when available. Files with multiple names (hard links) can be previewed but remain protected from deletion. Brief messages flag common errors, and deletion warnings stay visible.

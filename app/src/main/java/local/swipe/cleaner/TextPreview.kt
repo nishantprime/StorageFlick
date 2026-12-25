@@ -41,7 +41,7 @@ internal fun previewText(input:InputStream):String? {
 }
 
 internal fun textPage(context:Context,item:Media,edge:Int):Bitmap? {
-    if(!item.textFile || inspectDirect(context,item)==null) return null
+    if(!item.textFile || inspectReadable(context,item)==null) return null
     val text=context.contentResolver.openInputStream(item.uri)?.use(::previewText) ?: return null
     val width=edge*3/4
     val padding=edge/22

@@ -16,4 +16,6 @@ Selected folders and Deep scan also index PDFs, text files (TXT, CSV, MD), audio
 
 The optional storage goal records a target size in local filter settings. It uses existing Bin metadata and never selects or deletes files.
 
+Open folder sends the folder location to your file manager. Copy name and Copy path put the selected text on the Android clipboard only when tapped.
+
 All permanent deletion paths require two confirmations inside StorageFlick. Android may also prompt for gallery files. The app has no decision import or export feature.
