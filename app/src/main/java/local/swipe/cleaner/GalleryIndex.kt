@@ -180,7 +180,11 @@ class GalleryIndex(private val context: Application,private val library: Library
             $dedup)"""
     }
 
-    private fun extraRows(roots:List<String>, ids:List<String>,includeAliases:Boolean):List<Media> {
+    // Stale metadata is only for checking names, never for preview or deletion.
+    fun unavailableFolderRows(ids:Set<String>)=extraRows(trees.active().filter { it!=DEEP_ROOT },
+        ids.filter { it.startsWith("x:") },true,checkLive=false)
+
+    private fun extraRows(roots:List<String>, ids:List<String>,includeAliases:Boolean,checkLive:Boolean=true):List<Media> {
         if(roots.isEmpty() || ids.isEmpty()) return emptyList()
         val out=ArrayList<Media>()
         val table=if(includeAliases) {
@@ -195,11 +199,20 @@ class GalleryIndex(private val context: Application,private val library: Library
                     val item=Media(c.getLong(0),c.getString(6),c.getLong(1),path.folderName(),path,
                         c.getString(4),c.getInt(3)==3,0,0,0,0,c.getLong(2),"external",0,c.getLong(9),
                         c.getString(8),c.getString(7))
-                    if(trees.valid(item)) out+=item
+                    if(!checkLive || trees.valid(item)) out+=item
                 }
             }
         }
         return out
+    }
+
+    // Retain active-source, identity and alias checks. The caller opens and
+    // validates each live file once for its stamp, instead of opening it twice.
+    internal suspend fun candidatesForInspection(version:String,ids:Collection<String>):List<Media> {
+        val (external,standard)=ids.partition { it.startsWith("x:") }
+        val rows=if(standard.isEmpty() || !context.galleryEnabled()) emptyList()
+            else library.candidatesForInspection(version,standard)
+        return if(external.isEmpty()) rows else rows+extraRows(trees.active(),external,false,checkLive=false)
     }
 
     suspend fun resolve(version:String,ids:Collection<String>,includeAliases:Boolean=false):List<Media> {

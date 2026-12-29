@@ -5,6 +5,51 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DirectReviewTest {
+    @Test fun runningBatchNeverReportsAnInterruption() {
+        for(done in 0..117) {
+            val status=deletionProgress(done,117)
+            assertFalse(status.contains("interrupt",ignoreCase=true))
+            if(done<117) assertTrue(status.contains("$done of 117"))
+            else assertTrue(status.contains("Verifying"))
+        }
+    }
+
+    @Test fun cleanupOnlyIncludesConfirmedRemovals() {
+        val records=Outcome.entries.map { FileResult(if(it==Outcome.REMOVED) one else two,it) }
+        assertEquals(listOf(one),verifiedRemovals(records))
+        assertTrue(verifiedRemovals(records.filterNot { it.outcome==Outcome.REMOVED }).isEmpty())
+    }
+
+    @Test fun acceptedDocumentRequestStillNeedsVerification() = runBlocking {
+        val item=one.copy(sourceUri="content://provider/file")
+        val results=mutableListOf<FileResult>()
+        runDirect(DirectPlan(listOf(item),mapOf(item.id to stamp)),{stamp},{true},{results.add(it)})
+        assertEquals(Outcome.UNVERIFIED,results.single().outcome)
+    }
+
+    @Test fun failedRequestDoesNotBecomeVerified() = runBlocking {
+        val item=one.copy(sourceUri="content://provider/file")
+        val results=mutableListOf<FileResult>()
+        runDirect(DirectPlan(listOf(item),mapOf(item.id to stamp)),{stamp},{false},{results.add(it)})
+        assertEquals(Outcome.FAILED,results.single().outcome)
+    }
+
+    @Test fun unavailableListingCannotProveDeletion() {
+        assertEquals(Outcome.UNVERIFIED,folderOutcome(one.relative,null))
+        assertEquals(Outcome.PRESENT,folderOutcome(one.relative,setOf("primary:"+one.relative)))
+        assertEquals(Outcome.REMOVED,folderOutcome(one.relative,setOf("primary:"+two.relative)))
+    }
+
+    @Test fun clearingMissingOnlyAffectsUnavailableBinDecisions() {
+        val deck=Deck(listOf(one),mapOf(one.id to Choice.BIN,two.id to Choice.BIN,"saved" to Choice.KEEP,"later" to Choice.LATER))
+        assertEquals(2,deck.binCount)
+        assertEquals(setOf(two.id),deck.unavailableIds())
+        val cleared=deck.dismissMissing(deck.decisions.keys)
+        assertEquals(deck.decisions-two.id,cleared.decisions)
+        assertEquals(1,cleared.binCount)
+        assertEquals(listOf(one),cleared.bin)
+    }
+
     @Test fun folderShortcutUsesOnlyTheParent() {
         assertEquals("primary:DCIM/Camera",folderDocumentId("DCIM/Camera/"))
         assertEquals("primary:My files/100% #1",folderDocumentId("My files/100% #1/"))
@@ -92,7 +137,7 @@ class DirectReviewTest {
             true
         },{results.add(it)})
         assertEquals(plan.items,calls)
-        assertEquals(listOf(Outcome.FAILED,Outcome.REMOVED),results.map { it.outcome })
+        assertEquals(listOf(Outcome.DENIED,Outcome.REMOVED),results.map { it.outcome })
     }
 
     @Test fun cancellationAfterValidationStopsBeforeRemoval() = runBlocking {
@@ -113,7 +158,7 @@ class DirectReviewTest {
             plan.stamps[it.id]
         },{ calls.add(it); true },{records.add(it)})
         assertEquals(listOf(one),calls)
-        assertEquals(listOf(FileResult(one,Outcome.REMOVED),FileResult(two,Outcome.FAILED)),records)
+        assertEquals(listOf(FileResult(one,Outcome.REMOVED),FileResult(two,Outcome.DENIED)),records)
     }
 
     @Test fun interruptionStopsBeforeNextFile() = runBlocking {

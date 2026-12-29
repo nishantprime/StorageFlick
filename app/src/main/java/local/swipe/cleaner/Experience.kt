@@ -124,7 +124,7 @@ fun Practice(tutorial:Boolean,go:(String)->Unit) {
             Choice.LATER -> "In your library, Later hides this file for 48 hours."
             null -> "Swipe left to queue, up to keep or right to hide for 48 hours."
         },color=quiet,fontSize=14.sp,lineHeight=20.sp,modifier=Modifier.heightIn(min=48.dp))
-        Text("${deck.bin.size} in Bin    ·    ${deck.kept} kept    ·    ${deck.later} later",color=highlight,
+        Text("${deck.binCount} in Bin    ·    ${deck.kept} kept    ·    ${deck.later} later",color=highlight,
             modifier=Modifier.padding(bottom=12.dp))
         if(deck.remaining.isNotEmpty()) {
             val id=deck.remaining.first().id
@@ -164,7 +164,7 @@ internal fun Dashboard(state:Session,mode:Mode,go:(String)->Unit,tone:AppTone,se
         if(deck!=null) {
             MenuRow(Mark.CHECK,"View saved · ${deck.kept}","Files you chose to keep") { go("kept") }
             MenuRow(Mark.UNDO,"View Later · ${deck.later}","See when each file returns") { go("later") }
-            MenuRow(Mark.BIN,"Review Bin · ${deck.bin.size} items · ${deck.bin.sumOf { it.bytes }.mb()}",
+            MenuRow(Mark.BIN,"Review Bin · ${deck.binCount} items · ${deck.bin.sumOf { it.bytes }.mb()}",
                 "${deck.kept} kept · ${deck.later} later · ${deck.unavailable} unavailable") {go("bin")}
             HorizontalDivider()
         }

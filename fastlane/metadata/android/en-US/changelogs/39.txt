@@ -1,0 +1,1 @@
+See deletion progress without false interruption warnings. Check unavailable Bin entries against selected folders and clear missing references without deleting files. The review screen reserves space for Delete. Batch review and cleanup now require fewer file opens and database writes.

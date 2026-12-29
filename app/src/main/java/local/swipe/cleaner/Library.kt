@@ -157,13 +157,17 @@ class Library(private val context: android.app.Application) {
         }
     }
 
-    suspend fun resolve(version: String, ids: Collection<String>): List<Media> {
+    suspend fun resolve(version: String, ids: Collection<String>): List<Media> =
+        candidatesForInspection(version,ids).filter { verifiedSize(it) }
+
+    // Callers must check each live descriptor before using these rows.
+    internal suspend fun candidatesForInspection(version: String, ids: Collection<String>): List<Media> {
         val wanted = ids.toHashSet()
         val result = ArrayList<Media>()
         val rows = ids.map { it.substringBefore(':') }.distinct()
         for (chunk in rows.chunked(250)) {
             val filter = "_id IN ("+chunk.joinToString(",") { "?" }+")"
-            result += query(version,filter,chunk.toTypedArray(),chunk.size).filter { it.id in wanted && verifiedSize(it) }
+            result += query(version,filter,chunk.toTypedArray(),chunk.size).filter { it.id in wanted }
         }
         return result
     }

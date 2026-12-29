@@ -67,7 +67,12 @@ internal class Decisions(context: Context) : SQLiteOpenHelper(context,"gallery.d
     fun forgetVerified(ids: Set<String>) = with(writableDatabase) {
         beginTransaction()
         try {
-            for (id in ids) execSQL("DELETE FROM decisions WHERE identity=? AND choice='BIN'", arrayOf(id))
+            compileStatement("DELETE FROM decisions WHERE identity=? AND choice='BIN'").use { stmt ->
+                for(id in ids) {
+                    stmt.bindString(1,id)
+                    stmt.executeUpdateDelete()
+                }
+            }
             setTransactionSuccessful()
         } finally { endTransaction() }
     }
@@ -227,6 +232,8 @@ object GalleryStore {
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
             pending?.cancel()
+            // The batch already schedules one refresh after all file operations.
+            if(directProgress.value!=null) return
             pending = foreground?.launch {
                 delay(450)
                 reload()
@@ -427,7 +434,10 @@ object GalleryStore {
             val cursor=after ?: return@serial
             val (updated,tail)=withContext(Dispatchers.IO) {
                 if(version()!=cursor.galleryVersion) throw Changed()
-                val page=if(cursor.indexed) index.page(cursor.galleryVersion,cursor,deck.decisions.keys,50,deck.filters)
+                // Folder providers can take several round trips per card. Keep the
+                // refill short so the next swipe doesn't wait behind 50 lookups.
+                val target=if(app.browseMode()==Mode.FOLDERS) 16 else 50
+                val page=if(cursor.indexed) index.page(cursor.galleryVersion,cursor,deck.decisions.keys,target,deck.filters)
                     ?: return@withContext null
                     else library.page(cursor.galleryVersion,cursor,deck.decisions.keys,50,deck.filters)
                 val moreCards=(deck.catalog+page.cards).distinctBy { it.id }
@@ -455,8 +465,7 @@ object GalleryStore {
     private var guardsRestored=false
     private var reviewedStamps=emptyMap<String,FileStamp>()
 
-    private fun blocked(items:List<Media>):Map<String,String> {
-        val saved=db.read()
+    private fun blocked(items:List<Media>,saved:Map<String,Choice> = db.read()):Map<String,String> {
         val protectedIds=saved.filterValues { it==Choice.KEEP }.keys +
             db.readSnoozes(saved,System.currentTimeMillis()).keys
         return selectionIssues(items,saved,db.guards(protectedIds,index))
@@ -470,7 +479,7 @@ object GalleryStore {
         if (state.deck?.checked != deck.checked || deck.checked.isEmpty()) throw Changed()
         mutable.value = state.copy(busy=true)
         val problems = withContext(Dispatchers.IO) {
-            val errors=reviewProblems(deck.checked,index.resolve(version(),deck.checked.map { it.id }).toSet()).toMutableMap()
+            val errors=reviewProblems(deck.checked,index.candidatesForInspection(version(),deck.checked.map { it.id }).toSet()).toMutableMap()
             errors.putAll(blocked(deck.checked))
             val stamps=mutableMapOf<String,FileStamp>()
             for(item in deck.checked) {
@@ -502,7 +511,9 @@ object GalleryStore {
         mutable.value = state.copy(busy=true)
         try {
             val (plan,problems) = withContext(Dispatchers.IO) {
-                inspectBatch(items) { item -> inspectDirect(app,item)?.takeIf { it==reviewedStamps[item.id] } }
+                // Bind both prompts to exactly what was reviewed. runDirect still
+                // reopens each file and compares its live identity immediately before removal.
+                inspectBatch(items) { item -> reviewedStamps[item.id] }
             }
             show(plan,problems)
         } catch (e: CancellationException) { throw e }
@@ -513,6 +524,24 @@ object GalleryStore {
         }
     }
 
+    private suspend fun checkParents(items:List<Media>):Map<String,Outcome> = buildMap {
+        for(group in items.groupBy { it.sourceUri?.substringBefore("/document/") to it.path }.values) {
+            currentCoroutineContext().ensureActive()
+            val children=try { folderChildren(app,group.first()) }
+                catch(e:CancellationException) { throw e }
+                catch(_:Exception) { null }
+            for(item in group) put(item.id,folderOutcome(item.relative,children))
+        }
+    }
+
+    internal suspend fun checkUnavailable(ids:Set<String>)=withContext(Dispatchers.IO) {
+        val rows=index.unavailableFolderRows(ids)
+        val outcomes=checkParents(rows)
+        rows.map { FileResult(it,outcomes.getValue(it.id)) }
+    }
+
+    internal val directProgress=MutableStateFlow<String?>(null)
+
     internal fun submitDirect(plan: DirectPlan, approval:DeleteConfirmation) = serial {
         if(!approval.consume(plan.items)) return@serial
         val state=mutable.value
@@ -520,26 +549,44 @@ object GalleryStore {
             state.deck?.checked != plan.items || directBlock(plan.items) != null) throw Changed()
         mutable.value=state.copy(busy=true)
         results.value=emptyList()
-        notice.value="Deletion interrupted. Check the gallery before retrying."
+        notice.value=null
+        pending?.cancel()
+        directProgress.value="Checking selected files…"
         val records=mutableListOf<FileResult>()
         var cleanupFailed=false
         try {
             withContext(Dispatchers.IO) {
                 val saved=db.read()
                 if (plan.items.any { saved[it.id] != Choice.BIN || plan.stamps[it.id]!=reviewedStamps[it.id] } ||
-                    blocked(plan.items).isNotEmpty()) throw Changed()
-                val live=index.resolve(version(),plan.items.map { it.id }).toSet()
+                    blocked(plan.items,saved).isNotEmpty()) throw Changed()
+                val live=index.candidatesForInspection(version(),plan.items.map { it.id }).toSet()
+                directProgress.value=deletionProgress(0,plan.items.size)
                 runDirect(plan, { if(it in live) inspectDirect(app,it) else null },
                     { removeDirect(app,it) }) { result ->
                     records.add(result)
-                    if (result.outcome==Outcome.REMOVED) try {
-                        index.trees.forgetRemoved(result.item)
-                        db.forgetVerified(setOf(result.item.id))
-                    } catch (_: Exception) { cleanupFailed=true }
+                    directProgress.value=deletionProgress(records.size,plan.items.size)
                 }
+                val checks=checkParents(records.filter { it.outcome==Outcome.UNVERIFIED }.map { it.item })
+                for(i in records.indices) {
+                    val original=records[i]
+                    val result=checks[original.item.id]?.let { original.copy(outcome=it) } ?: original
+                    records[i]=result
+                }
+                val removed=verifiedRemovals(records)
+                if(removed.isNotEmpty()) try {
+                    index.trees.forgetRemoved(removed)
+                    db.forgetVerified(removed.mapTo(hashSetOf()) { it.id })
+                } catch (_: Exception) { cleanupFailed=true }
             }
             notice.value=if(cleanupFailed) "Some index entries need a rescan." else null
+        } catch(e:CancellationException) {
+            notice.value="Deletion interrupted. Check the affected folders before retrying."
+            throw e
+        } catch(e:Exception) {
+            notice.value=if(records.isEmpty()) "Couldn’t verify the selection. Review the Bin again."
+                else "Couldn’t finish checking the results. Check the affected folders before retrying."
         } finally {
+            directProgress.value=null
             results.value=records.toList()
             selection=emptySet()
             undo=emptyList()
@@ -563,9 +610,10 @@ object GalleryStore {
         try {
             val sender = withContext(Dispatchers.IO) {
                 val stamp = version()
-                val live = library.resolve(stamp, items.map { it.id })
-                if (!canSubmit(items, deck, db.read(), live) || version() != stamp) throw Changed()
-                if(blocked(items).isNotEmpty() || items.any { item ->
+                val live = library.candidatesForInspection(stamp, items.map { it.id })
+                val saved=db.read()
+                if (!canSubmit(items, deck, saved, live) || version() != stamp) throw Changed()
+                if(blocked(items,saved).isNotEmpty() || items.any { item ->
                         val expected=reviewedStamps[item.id]
                         expected==null || expected.links!=1L || stamp(item)!=expected
                     }) throw Changed()

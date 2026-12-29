@@ -244,10 +244,17 @@ class TreeScan(private val app:Context,private val index:GalleryIndex) {
             false,dirs,files,skipped,nanos()-start)
     }
 
-    fun forgetRemoved(item: Media) = db.transaction {
-        for (table in listOf("extras","found"))
-            execSQL("DELETE FROM $table WHERE path=? AND bytes=? AND modified=?",
-                arrayOf<Any>(item.relative,item.bytes,item.modified))
+    fun forgetRemoved(items:List<Media>) = db.transaction {
+        for (table in listOf("extras","found")) {
+            compileStatement("DELETE FROM $table WHERE path=? AND bytes=? AND modified=?").use { stmt ->
+                for(item in items) {
+                    stmt.bindString(1,item.relative)
+                    stmt.bindLong(2,item.bytes)
+                    stmt.bindLong(3,item.modified)
+                    stmt.executeUpdateDelete()
+                }
+            }
+        }
     }
 
     suspend fun forget(root:ScanRoot)=lock.withLock {

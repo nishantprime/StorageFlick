@@ -56,8 +56,23 @@ internal fun removeDirect(context: Context, item: Media): Boolean {
         return deepGranted() && removeCheckedFile(sharedRoot(),item)
     }
     val resolver=context.contentResolver
-    if(!Docs.deleteDocument(resolver,uri)) return false
-    return try {
-        resolver.query(uri,arrayOf(Doc.COLUMN_DOCUMENT_ID),null,null,null)?.use { !it.moveToFirst() }==true
-    } catch(_:java.io.FileNotFoundException) { true }
+    return Docs.deleteDocument(resolver,uri)
+}
+
+// Query once per parent. The deleted document's URI may already be invalid.
+internal fun folderChildren(context:Context,item:Media):Set<String>? {
+    val uri=requireNotNull(item.sourceUri).toUri()
+    if(uri.authority!="com.android.externalstorage.documents" || !safeRelative(item.relative) ||
+        Docs.getDocumentId(uri)!="primary:"+item.relative) return null
+    val parent="primary:"+item.path.trimEnd('/')
+    val children=Docs.buildChildDocumentsUriUsingTree(uri,parent)
+    return context.contentResolver.query(children,arrayOf(Doc.COLUMN_DOCUMENT_ID),null,null,null)?.use { c ->
+        val ids=hashSetOf<String>()
+        while(c.moveToNext()) {
+            val id=c.getString(0) ?: return null
+            if(id.substringBeforeLast('/')!=parent) return null
+            ids.add(id)
+        }
+        if(c.extras.getBoolean(Docs.EXTRA_LOADING) || c.extras.containsKey(Docs.EXTRA_ERROR)) null else ids
+    }
 }

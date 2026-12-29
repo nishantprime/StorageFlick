@@ -14,9 +14,26 @@ internal fun FileStamp?.reviewIssue():String? = when {
 internal fun previewAllowed(reason:String?)=reason==null || reason==LINKED_FILE
 internal data class DirectPlan(val items: List<Media>, val stamps: Map<String, FileStamp>)
 internal enum class Outcome(val label: String) {
-    REMOVED("Deleted"), SKIPPED("Skipped · changed or inaccessible"), FAILED("Failed or unverified")
+    REMOVED("Deleted"), SKIPPED("Skipped · changed or inaccessible"), FAILED("Request failed or could not be confirmed"),
+    UNVERIFIED("Android accepted the request. Couldn’t verify the folder."),
+    PRESENT("Still listed in the folder. Check the file before trying again."),
+    DENIED("Access denied. Check Storage access.")
 }
 internal data class FileResult(val item: Media, val outcome: Outcome)
+internal fun folderOutcome(relative:String, children:Set<String>?):Outcome = when {
+    children==null -> Outcome.UNVERIFIED
+    "primary:$relative" in children -> Outcome.PRESENT
+    else -> Outcome.REMOVED
+}
+
+internal fun verifiedRemovals(records:List<FileResult>) =
+    records.filter { it.outcome==Outcome.REMOVED }.map { it.item }
+
+internal fun deletionProgress(done:Int,total:Int):String = when {
+    done==total -> "Verifying results…"
+    else -> "Deleting files… $done of $total processed"
+}
+
 internal val Media.relative get() = path + name
 
 internal fun directIssue(item:Media):String? = with(item) {
@@ -85,9 +102,14 @@ internal suspend fun runDirect(plan: DirectPlan, inspect: (Media) -> FileStamp?,
             if (plan.stamps.getValue(item.id).links!=1L || inspect(item) != plan.stamps.getValue(item.id)) Outcome.SKIPPED
             else {
                 currentCoroutineContext().ensureActive()
-                if (remove(item)) Outcome.REMOVED else Outcome.FAILED
+                when {
+                    !remove(item) -> Outcome.FAILED
+                    item.sourceUri?.startsWith("content:")==true -> Outcome.UNVERIFIED
+                    else -> Outcome.REMOVED
+                }
             }
         } catch (e: CancellationException) { throw e }
+        catch (_: SecurityException) { Outcome.DENIED }
         catch (_: Exception) { Outcome.FAILED }
         report(FileResult(item, outcome))
     }

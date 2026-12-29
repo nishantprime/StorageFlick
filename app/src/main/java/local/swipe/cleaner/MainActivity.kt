@@ -247,7 +247,7 @@ private fun Review(deck: Deck, state: Session, request: ()->Unit, dashboard:()->
                     TextButton(onClick=request) { Text("Storage access") }
                 }
                 Spacer(Modifier.height(20.dp))
-                Button(onClick=openBin,enabled=enabled){ Text("Review Bin (${deck.bin.size})") }
+                Button(onClick=openBin,enabled=enabled){ Text("Review Bin (${deck.binCount})") }
                 if (deck.later>0) TextButton(onClick={GalleryStore.update(Deck::revisit)},enabled=enabled) {
                             Text("Show Later now (${deck.later})")
                 }
@@ -450,6 +450,17 @@ private fun Bin(deck: Deck, busy: Boolean, back: ()->Unit, submit: (List<Media>,
     var focused by remember { mutableStateOf<Media?>(null) }
     val notice by GalleryStore.notice.collectAsState()
     ErrorToast(notice?.takeUnless { busy })
+    val progress by GalleryStore.directProgress.collectAsState()
+    if(progress!=null) {
+        BackHandler {}
+        Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center,
+            horizontalAlignment=Alignment.CenterHorizontally) {
+            CircularProgressIndicator()
+            Text(progress.orEmpty(),Modifier.padding(top=16.dp),fontWeight=Bold)
+            Text("Keep StorageFlick open until the report appears.",color=quiet)
+        }
+        return
+    }
     val results by GalleryStore.results.collectAsState()
     if(results.isNotEmpty()) {
         DeletionResults(results) { GalleryStore.results.value=emptyList() }
@@ -479,13 +490,13 @@ private fun Bin(deck: Deck, busy: Boolean, back: ()->Unit, submit: (List<Media>,
         notice?.let { message ->
             TextButton(onClick={GalleryStore.notice.value=null}) { Text("$message  ·  Dismiss") }
         }
-        if(deck.unavailable>0) Text("${deck.unavailable} unavailable · saved but excluded from selection",color=quiet)
+        if(deck.unavailable>0) UnavailableBin(deck,busy)
         if (deck.bin.isEmpty()) {
             Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally) {
                 Glyph(Mark.BIN,highlight,46.dp)
                 Spacer(Modifier.height(16.dp))
                 Text(if(deck.unavailable>0) "No accessible files" else "Your Bin is empty",fontWeight=Bold,fontSize=24.sp)
-                Text(if(deck.unavailable>0) "Check the source in Storage access." else "Swipe left to review a file here.",color=quiet)
+                Text(if(deck.unavailable>0) "Files may have been deleted, moved or changed, or access may have expired." else "Swipe left to review a file here.",color=quiet)
                 Button(onClick=back,modifier=Modifier.padding(top=20.dp)){Text("Back to deck")}
             }
         } else {
@@ -525,7 +536,7 @@ private fun Bin(deck: Deck, busy: Boolean, back: ()->Unit, submit: (List<Media>,
             TextButton(onClick={GalleryStore.update(Deck::restoreUnchecked)},modifier=Modifier.fillMaxWidth(),
                 enabled=!busy && count<deck.bin.size) { Text("Return unchecked to deck (${deck.bin.size-count})") }
             Button(onClick={GalleryStore.checkPreview(deck){problems=it; preview=true}},enabled=!busy && count>0,
-                modifier=Modifier.fillMaxWidth().heightIn(min=54.dp)) { Text("Preview selection ($count)") }
+                modifier=Modifier.fillMaxWidth().heightIn(min=54.dp)) { Text(if(busy) "Checking files…" else "Preview selection ($count)") }
             if(!compactWindow())
                 Text(if(count==0) "Tap to preview · Use checkboxes to select" else "Previewing your selection keeps files in place",
                     Modifier.align(Alignment.CenterHorizontally).padding(vertical=8.dp),fontSize=12.sp,color=quiet)

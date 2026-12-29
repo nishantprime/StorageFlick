@@ -7,11 +7,11 @@
 <p align="center">Review photos, videos, documents and audio on Android. Swipe to decide what to keep.</p>
 
 <p align="center">
-  <a href="https://github.com/nishantprime/StorageFlick/releases/download/v0.17.6/StorageFlick-0.17.6.apk"><img src="docs/download.svg" width="236" alt="Download Android APK"></a>
+  <a href="https://github.com/nishantprime/StorageFlick/releases/download/v0.17.8/StorageFlick-0.17.8.apk"><img src="docs/download.svg" width="236" alt="Download Android APK"></a>
   <br>
-  <sub>Android 11 or newer · v0.17.6 · 20 MB</sub>
+  <sub>Android 11 or newer · v0.17.8 · 20 MB</sub>
   <br>
-  <a href="https://github.com/nishantprime/StorageFlick/releases/tag/v0.17.6">Release notes</a> · <a href="https://github.com/nishantprime/StorageFlick/releases/download/v0.17.6/StorageFlick-0.17.6.apk.sha256">SHA-256 checksum</a>
+  <a href="https://github.com/nishantprime/StorageFlick/releases/tag/v0.17.8">Release notes</a> · <a href="https://github.com/nishantprime/StorageFlick/releases/download/v0.17.8/StorageFlick-0.17.8.apk.sha256">SHA-256 checksum</a>
 </p>
 
 <p align="center">
@@ -20,12 +20,12 @@
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="30%" alt="Storage access options for the gallery, selected folders and deep scan">
 </p>
 
-## What's new in v0.17.6
+## What's new in v0.17.8
 
-- Open a file’s folder or copy its name or path from Details.
-- See when a file was last accessed or its metadata changed, when Android provides those dates.
-- Review files with multiple names (hard links). StorageFlick explains why deletion is blocked and lets you open the folder.
-- Brief messages flag common errors. Deletion warnings stay on screen.
+- Follow deletion progress and see when StorageFlick is checking the results.
+- Use **Check folders** in the Bin to check unavailable entries. Clearing missing entries removes only their Bin references.
+- The Delete button has a dedicated space below the review list. If deletion is blocked, the list explains why.
+- Reviewing a batch requires fewer file checks, and StorageFlick saves the results together.
 
 ## Updating StorageFlick
 

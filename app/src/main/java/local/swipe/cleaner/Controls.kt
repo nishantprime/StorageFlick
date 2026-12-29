@@ -68,7 +68,7 @@ internal fun compactWindow():Boolean {
 @Composable
 internal fun DeckHeader(deck:Deck,source:String,enabled:Boolean,compact:Boolean,
                         filters:()->Unit,bin:()->Unit,menu:()->Unit) {
-    val count=deck.bin.size
+    val count=deck.binCount
     val bytes=remember(deck.bin) { deck.bin.sumOf { it.bytes }.mb() }
     val width=LocalWindowInfo.current.containerSize.width
     val showSize=with(LocalDensity.current) { width.toDp()>=360.dp && fontScale<=1.15f }
@@ -105,7 +105,7 @@ internal fun DeckHeader(deck:Deck,source:String,enabled:Boolean,compact:Boolean,
             verticalAlignment=Alignment.CenterVertically) {
             Glyph(Mark.BIN,highlight,19.dp)
             Text("  Bin  $count",fontSize=14.sp,fontWeight=Bold)
-            if(count>0 && !compact && showSize && width>with(LocalDensity.current){420.dp.toPx()}) Text(" · $bytes",color=quiet,fontSize=12.sp)
+            if(deck.bin.isNotEmpty() && !compact && showSize && width>with(LocalDensity.current){420.dp.toPx()}) Text(" · $bytes",color=quiet,fontSize=12.sp)
         }
         IconButton(enabled=enabled,onClick=menu,modifier=Modifier.semantics { contentDescription="Menu" }) {
             Glyph(Mark.MENU,Color.White)

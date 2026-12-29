@@ -87,7 +87,13 @@ data class Deck(
         .sortedWith(filters.order.comparator)
     val bin = catalog.filter { decisions[it.id] == Choice.BIN }
     val goalProgress = if(filters.goalMb>0) GoalProgress(bin.sumOf { it.bytes },filters.goalMb*1_000_000L) else null
-    val unavailable = decisions.values.count { it == Choice.BIN } - bin.size
+    val binCount = decisions.values.count { it == Choice.BIN }
+    val unavailable = binCount - bin.size
+    fun unavailableIds()=decisions.filterValues { it==Choice.BIN }.keys - bin.map { it.id }.toSet()
+    fun dismissMissing(ids:Set<String>):Deck {
+        val missing=ids.intersect(unavailableIds())
+        return copy(decisions=decisions-missing,selected=selected-missing,history=history-missing)
+    }
     val checked = bin.filter { it.id in selected }
     val kept = decisions.values.count { it == Choice.KEEP }
     val later = decisions.values.count { it == Choice.LATER }

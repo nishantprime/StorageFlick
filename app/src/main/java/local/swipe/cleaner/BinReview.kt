@@ -63,13 +63,14 @@ internal fun SelectionReview(files: List<Media>, listState:LazyListState, busy: 
     val direct = files.any { !it.galleryItem }
     val ordered=remember(files,problems) { files.sortedBy { it.id !in problems } }
     LaunchedEffect(problems) { if(problems.isNotEmpty()) listState.scrollToItem(0) }
-    val block = when {
+    val block = remember(files) { when {
         !BuildConfig.DEEP_SCAN -> "Read-only review build"
         direct -> directBlock(files)
         else -> deletionBlock(files)
-    }
+    } }
     var plan by remember(files) { mutableStateOf<DirectPlan?>(null) }
     var error by remember(files) { mutableStateOf<String?>(null) }
+    LaunchedEffect(error) { if(error!=null) listState.scrollToItem(0) }
     ErrorToast(error ?: when {
         LINKED_FILE in problems.values -> "This file has multiple names. Open its folder to manage it."
         problems.isNotEmpty() -> "Some files can’t be deleted. See the reasons below."
@@ -83,15 +84,52 @@ internal fun SelectionReview(files: List<Media>, listState:LazyListState, busy: 
     val warning = Color(0xFFFFAB9F)
     val session by GalleryStore.session.collectAsState()
     var confirmation by remember(files,session.revision) { mutableStateOf<DeleteConfirmation?>(null) }
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        ScreenBar("Review selection",back)
-        Row(Modifier.fillMaxWidth().padding(vertical=8.dp), verticalAlignment=Alignment.CenterVertically) {
-            Text(total, color=highlight,fontWeight=Bold,modifier=Modifier.weight(1f))
-            Text("%,d bytes".format(size),color=quiet,fontSize=12.sp)
+    val allowed=problems.isEmpty() && block==null
+    // The activity has already applied safe drawing insets. Measure the action
+    // before the list, even in landscape or with enlarged fonts.
+    Scaffold(containerColor=Color.Transparent,contentColor=LocalContentColor.current,
+        contentWindowInsets=WindowInsets(0,0,0,0),
+        bottomBar={
+            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=6.dp)) {
+                HorizontalDivider()
+                OutlinedButton(onClick={
+                if(direct) GalleryStore.prepareDirect(files) { checked, failures ->
+                    plan=checked
+                    confirmation=checked?.let { DeleteConfirmation(files) }
+                    report(failures)
+                    error=if(checked==null && failures.isEmpty()) "Selection changed. Return to the Bin and review again." else null
+                    finalStep=false
+                } else {
+                    finalStep=false
+                    confirmation=DeleteConfirmation(files)
+                }
+                }, enabled=!busy && allowed, modifier=Modifier.fillMaxWidth().padding(top=6.dp).heightIn(min=50.dp)) {
+                    Text(when {
+                        busy -> "Checking files…"
+                        !allowed -> "Delete unavailable"
+                        else -> "Delete selected files…"
+                    },color=if(allowed) warning else quiet)
+                }
+            }
         }
-        HorizontalDivider()
-        sizeWarning?.let { Text(it,color=warning,fontSize=13.sp,modifier=Modifier.padding(vertical=8.dp)) }
-        LazyColumn(Modifier.weight(1f),state=listState) {
+    ) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=16.dp),state=listState) {
+            item {
+                ScreenBar("Review selection",back,!busy)
+                Text(total,color=highlight,fontWeight=Bold)
+                Text("%,d bytes".format(size),color=quiet,fontSize=12.sp)
+                sizeWarning?.let { Text(it,color=warning,fontSize=13.sp,modifier=Modifier.padding(vertical=8.dp)) }
+                if(problems.isNotEmpty()) {
+                    Text("Blocked files are listed first. Uncheck them to continue.",color=warning)
+                    Button(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={
+                        GalleryStore.update { it.copy(selected=it.selected-problems.keys) }
+                        back()
+                    }) { Text("Uncheck blocked files (${problems.size})") }
+                } else if(block!=null) Text(block,color=warning)
+                else Text("Deleted files skip the trash.",color=quiet,fontSize=14.sp)
+                error?.let { Text(it,color=warning) }
+                HorizontalDivider(Modifier.padding(top=8.dp))
+            }
             items(ordered, key={it.id}) { item ->
                 val reason=problems[item.id]
                 Row(Modifier.fillMaxWidth().clickable(enabled=!busy && previewAllowed(reason)) { open(item) }.padding(vertical=8.dp),
@@ -116,33 +154,6 @@ internal fun SelectionReview(files: List<Media>, listState:LazyListState, busy: 
                     FolderActions(item,!busy)
                     HorizontalDivider()
                 }
-            }
-        }
-        if(problems.isNotEmpty()) {
-            Text("Blocked files are listed first. Uncheck them to continue.",color=warning)
-            Button(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={
-                GalleryStore.update { it.copy(selected=it.selected-problems.keys) }
-                back()
-            }) { Text("Uncheck blocked files (${problems.size})") }
-        }
-        else if (block != null) Text(block, color=quiet, modifier=Modifier.padding(vertical=12.dp))
-        else {
-            error?.let { Text(it, color=warning) }
-            HorizontalDivider()
-            Text("Deleted files skip the trash.", color=quiet, fontSize=14.sp,modifier=Modifier.padding(top=12.dp))
-            OutlinedButton(onClick={
-                if(direct) GalleryStore.prepareDirect(files) { checked, failures ->
-                    plan=checked
-                    confirmation=checked?.let { DeleteConfirmation(files) }
-                    report(failures)
-                    error=if(checked==null && failures.isEmpty()) "Selection changed. Return to the Bin and review again." else null
-                    finalStep=false
-                } else {
-                    finalStep=false
-                    confirmation=DeleteConfirmation(files)
-                }
-            }, enabled=!busy, modifier=Modifier.fillMaxWidth().padding(top=6.dp).heightIn(min=50.dp)) {
-                Text(if(busy) "Checking files…" else "Delete selected files…", color=warning)
             }
         }
     }
@@ -187,6 +198,49 @@ internal fun SelectionReview(files: List<Media>, listState:LazyListState, busy: 
 }
 
 @Composable
+internal fun UnavailableBin(deck:Deck,busy:Boolean) {
+    var show by remember { mutableStateOf(false) }
+    TextButton(enabled=!busy,onClick={show=true}) {
+        Text("${deck.unavailable} unavailable · Check folders")
+    }
+    if(!show) return
+    val ids=remember(deck) { deck.unavailableIds() }
+    var rows by remember(ids) { mutableStateOf<List<FileResult>?>(null) }
+    LaunchedEffect(ids) {
+        rows=try { GalleryStore.checkUnavailable(ids) }
+            catch(e:kotlinx.coroutines.CancellationException) { throw e }
+            catch(_:Exception) { emptyList() }
+    }
+    val absent=rows.orEmpty().filter { it.outcome==Outcome.REMOVED }.map { it.item.id }.toSet()
+    AlertDialog(onDismissRequest={show=false},title={Text("Unavailable Bin entries")},text={
+        val checked=rows
+        if(checked==null) Text("Checking selected folders…")
+        else LazyColumn(Modifier.heightIn(max=420.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            item {
+                val listed=checked.count { it.outcome==Outcome.PRESENT }
+                Text("${absent.size} missing · $listed still listed · ${ids.size-absent.size-listed} unknown")
+                Text("A missing name can mean a file moved or was deleted. Only connected selected folders with saved paths can be checked. Clearing missing entries only removes Bin references. It won’t delete files.",color=quiet)
+            }
+            items(checked) { result ->
+                HorizontalDivider()
+                Text(result.item.relative)
+                Text(when(result.outcome) {
+                    Outcome.REMOVED -> "Missing from folder"
+                    Outcome.PRESENT -> "Name still listed. Check the file or rescan the folder."
+                    else -> "Couldn’t check this folder"
+                },color=quiet)
+                FolderActions(result.item)
+            }
+        }
+    },confirmButton={
+        if(absent.isNotEmpty()) TextButton(enabled=!busy,onClick={
+            show=false
+            GalleryStore.update { it.dismissMissing(absent) }
+        }) { Text("Clear missing entries (${absent.size})") }
+    },dismissButton={TextButton(onClick={show=false}) { Text("Close") }})
+}
+
+@Composable
 internal fun DeletionResults(results:List<FileResult>, close:()->Unit) {
     BackHandler(onBack=close)
     Column(Modifier.fillMaxSize().padding(16.dp)) {
@@ -194,7 +248,7 @@ internal fun DeletionResults(results:List<FileResult>, close:()->Unit) {
         val gallery=results.firstOrNull()?.item?.galleryItem==true
         Text(if(gallery) "Checked against Android’s gallery after the request. Missing entries don’t prove data was erased."
             else "StorageFlick checked each selected location after requesting deletion.",color=quiet)
-        Text(Outcome.entries.joinToString(" · ") { kind ->
+        Text(Outcome.entries.filter { kind -> results.any { it.outcome==kind } }.joinToString(" · ") { kind ->
             "${results.count { it.outcome==kind }} ${kind.name.lowercase()}"
         }, color=highlight)
         LazyColumn(Modifier.weight(1f)) {
@@ -202,6 +256,7 @@ internal fun DeletionResults(results:List<FileResult>, close:()->Unit) {
                 Text(result.item.relative,Modifier.padding(top=12.dp))
                 Text(if(gallery && result.outcome==Outcome.REMOVED) "No longer listed in Gallery" else result.outcome.label,color=quiet)
                 Text("%,d bytes".format(result.item.bytes),fontSize=12.sp,color=quiet)
+                if(result.outcome!=Outcome.REMOVED && !gallery) FolderActions(result.item)
             }
         }
         Button(onClick=close,modifier=Modifier.fillMaxWidth()) { Text("Back to Bin") }
